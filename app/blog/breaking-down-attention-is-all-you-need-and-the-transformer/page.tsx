@@ -5,6 +5,7 @@ import { BlogViewCount } from "../../blog-view-count";
 import { SiteShell } from "../../components";
 import { PaintLink } from "../../paint-link";
 import { TokenAttentionTable } from "../../token-attention-table";
+import { CompactTokenAttentionTable } from "../../compact-token-attention-table";
 import { WordVectorGraph } from "../../word-vector-graph";
 
 const paperTitle = "Attention Is All You Need";
@@ -60,7 +61,7 @@ export default function AttentionIsAllYouNeedPage() {
 
         <p>
           With this slight introduction I want to spend the rest of this blog breaking down the self-attention mechanism and the encoder and decoder
-          design. I assume basic familiarity with ChatGPT and the general idea of what a transformer is but not the math and exact implementation
+          design. I assume basic familiarity with ChatGPT and the general idea of what a transformer is, but not the math and exact implementation
           we will go into. For more preliminary information there are resources at the bottom.
         </p>
 
@@ -179,7 +180,7 @@ export default function AttentionIsAllYouNeedPage() {
 
         <p>
           Now these are again just very basic representations of a much more complex system underneath but this should get you thinking about how
-          these 50,000 dimention vectors can start to hold some value.
+          these 50,000-dimensional vectors can start to hold some value.
         </p>
 
         <p>
@@ -189,6 +190,31 @@ export default function AttentionIsAllYouNeedPage() {
 
         <TokenAttentionTable />
 
+        <p>
+          Let me break this down a bit, since the idea can be easy to miss. We take all of these vectors and multiply them against one another
+          using a dot product. Tokens that relate to one another will tend to have a higher dot product, which means they can <strong>attend to one another</strong>.
+        </p>
+
+        <p>
+          We cannot just multiply two raw vectors together, because that would not tell us enough about what relationship we want to measure.
+          We need learned transformations in between. This brings us to the query and key matrices. We take each token vector in a sentence and
+          multiply it by a query matrix. We then take those same token vectors and multiply them by a key matrix. You can think of the query matrix
+          as asking a question, or a collection of questions embedded in a vector, while the key matrix provides the corresponding answers.
+          After extensive training on a huge amount of text, the model learns patterns about language and embeds them in high-dimensional vectors.
+          For example, a query might be trained to ask, &quot;Are there any adjectives that describe me?&quot; when it is multiplied by a noun, while a
+          matching key might answer, &quot;I am an adjective, and I describe you!&quot; When a key matches a query in that high-dimensional space, their dot
+          product becomes larger.
+        </p>
+
+        <CompactTokenAttentionTable />
+
+        <p>
+          As you can see in this table, the words pencil and lead <strong>attend to one another</strong>, as do I and dropped, and my and pencil.
+          This lets us look at the table and see which words relate to one another and which words are important to each other. This is only possible
+          after we <strong>learn the query and key matrices</strong>. Another implementation detail as you can see in the italizes above, the values you get
+          after the dot product of the vectors is a large number and we apply a softmax to bring all of these values below 1 and all the values for a
+          certain word will add up to one.
+        </p>
 
       </section>
     </SiteShell>

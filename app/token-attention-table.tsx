@@ -58,7 +58,7 @@ function formatScore(score: number) {
 }
 
 export function TokenAttentionTable() {
-  const cellSize = 42;
+  const cellSize = 58;
   const leftGutter = 96;
   const topGutter = 92;
   const gridSize = tokenFeatures.length * cellSize;
@@ -89,13 +89,13 @@ export function TokenAttentionTable() {
 
           return (
             <g key={`query-${query.index}`} transform={`translate(${x} ${topGutter - 10})`}>
-              <rect x="-24" y="-68" width="48" height="24" rx="5" fill="rgba(255, 251, 244, 0.9)" stroke="var(--rule)" />
+              <rect x={-(cellSize - 6) / 2} y="-68" width={cellSize - 6} height="24" rx="5" fill="rgba(255, 251, 244, 0.9)" stroke="var(--rule)" />
               <text
                 x="0"
                 y="-52"
                 textAnchor="middle"
                 fill="#251f18"
-                fontSize="10"
+                fontSize="9"
                 fontWeight="700"
                 style={{ fontFamily: "inherit" }}
               >
@@ -144,7 +144,7 @@ export function TokenAttentionTable() {
         {tokenFeatures.map((keyToken, rowIndex) =>
           tokenFeatures.map((queryToken, columnIndex) => {
             const score = attentionColumns[queryToken.index][keyToken.index];
-            const radius = 4 + Math.sqrt(score) * 27;
+            const radius = Math.min(4 + Math.sqrt(score) * 27, cellSize / 2 - 4);
             const x = leftGutter + columnIndex * cellSize + cellSize / 2;
             const y = topGutter + rowIndex * cellSize + cellSize / 2;
 
