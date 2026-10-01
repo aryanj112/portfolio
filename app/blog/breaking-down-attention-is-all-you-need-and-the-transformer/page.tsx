@@ -6,6 +6,7 @@ import { SiteShell } from "../../components";
 import { PaintLink } from "../../paint-link";
 import { TokenAttentionTable } from "../../token-attention-table";
 import { CompactTokenAttentionTable } from "../../compact-token-attention-table";
+import { PencilValueVector } from "../../pencil-value-vector";
 import { WordVectorGraph } from "../../word-vector-graph";
 
 const paperTitle = "Attention Is All You Need";
@@ -33,8 +34,8 @@ export default function AttentionIsAllYouNeedPage() {
         <div className="blogPostMetaRow">
           <p className="blogByline">By: Aryan Jain</p>
           <span className="blogPostDateReveal" tabIndex={0}>
-            <span className="blogPostDate">Sep 10, 2026</span>
-            <span className="blogPostDateHover">Last updated: Sep 10, 2026</span>
+            <span className="blogPostDate">Sep 30, 2026</span>
+            <span className="blogPostDateHover">Last updated: Sep 30, 2026</span>
           </span>
           <BlogViewCount slug="breaking-down-attention-is-all-you-need-and-the-transformer" />
         </div>
@@ -215,6 +216,26 @@ export default function AttentionIsAllYouNeedPage() {
           after the dot product of the vectors is a large number and we apply a softmax to bring all of these values below 1 and all the values for a
           certain word will add up to one.
         </p>
+
+        <p>
+          Now just to be very very clear. Go back to the table above (the closest one). Each word is a token vector. So "dropped" is a vector
+          that embeds its meaning (this is important because soon the vectors that represent each token will change!). We take "dropped" and "I" and
+          "my" and all the other tokens and multiple them by a Q matrix which is our query matrix. After each token embedding (e1, e2, e3, etc) is
+          multiplied by the matrix (also this just occured to me that you must have a good understanding of lin alg for this!!) we get our Q_i vectors.
+          Extend this process out to our key matrix and boom we now have two vectors that represent the Query and the Key for each token embedding. Again
+          I think the reasoning behind how this works and why this works is BIG DATA, I'm not too deep into LLMs so take that aspect with a grain of salt but
+          if you need some reasoning for why we are doing. Anyways moving on we now take the dot product of these two vectors and that tells us how much
+          they relate to one another. Backing up as to why, two vectors that are same will have large dot products and the further away they are the smaller
+          or even more negative their dot products will become. We take the whole grid with all of its dot products and then normalize it to a scale between 0-1
+          such that each column adds up to 1. Now why would we do that? Think about it this way. We now have for any single token a list going down of how much
+          each other token matters to it (or attends to it in LLM world). So for the token "pencil" we can see that "I" attends 0.09, "dropped" is 0.12,
+          "my" is 0.29, "pencil" is 0.10, and "lead" is 0.40. Ok so what does that tell us. That tells us that "lead" is the most important in this context.
+          Cool now we can move onto the next step which is creating the Value vector for each token!
+        </p>
+
+        <PencilValueVector />
+
+
 
       </section>
     </SiteShell>

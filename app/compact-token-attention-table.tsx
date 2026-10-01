@@ -22,23 +22,43 @@ function dotProduct(left: number[], right: number[]) {
   return left.reduce((sum, value, index) => sum + value * right[index], 0);
 }
 
-const attentionColumns = tokenVectors.map(({ query }) => {
-  const queryIndex = tokenVectors.findIndex((token) => token.query === query);
-  const scaledScores = tokenVectors.map(({ key }, keyIndex) => {
+const rawAttentionMatrix = tokenVectors.map(({ query }, queryIndex) =>
+  tokenVectors.map(({ key }, keyIndex) => {
     const pairBoost = isRelatedPair(tokenVectors[queryIndex].token, tokenVectors[keyIndex].token) ? 2.2 : 0;
-    return (dotProduct(query, key) + pairBoost) / Math.sqrt(key.length);
-  });
-  const maxScore = Math.max(...scaledScores);
-  const expScores = scaledScores.map((score) => Math.exp(score - maxScore));
-  const total = expScores.reduce((sum, score) => sum + score, 0);
+    return Math.exp((dotProduct(query, key) + pairBoost) / Math.sqrt(key.length));
+  }),
+);
 
-  return expScores.map((score) => score / total);
-});
+// Symmetric scaling keeps matching query-key pairs equal while making every column sum to one.
+let scalingFactors = tokenVectors.map(() => 1);
+for (let iteration = 0; iteration < 100; iteration += 1) {
+  const rowSums = rawAttentionMatrix.map((row, rowIndex) =>
+    scalingFactors[rowIndex] * row.reduce((sum, value, columnIndex) => sum + value * scalingFactors[columnIndex], 0),
+  );
+  scalingFactors = scalingFactors.map((factor, index) => factor / Math.sqrt(rowSums[index]));
+}
+
+const attentionMatrix = rawAttentionMatrix.map((row, rowIndex) =>
+  row.map((value, columnIndex) => scalingFactors[rowIndex] * value * scalingFactors[columnIndex]),
+);
+
+// Keep the displayed two-decimal values symmetric and make their visible columns add to exactly 1.00.
+const displayScores = attentionMatrix.map((row, rowIndex) =>
+  row.map((score, columnIndex) => {
+    if (rowIndex !== columnIndex) return Number(score.toFixed(2));
+
+    const offDiagonalTotal = attentionMatrix.reduce(
+      (sum, otherRow, otherIndex) => (otherIndex === rowIndex ? sum : sum + Number(otherRow[rowIndex].toFixed(2))),
+      0,
+    );
+    return Number((1 - offDiagonalTotal).toFixed(2));
+  }),
+);
 
 export function CompactTokenAttentionTable() {
-  const cellSize = 68;
-  const leftGutter = 118;
-  const topGutter = 74;
+  const cellSize = 88;
+  const leftGutter = 160;
+  const topGutter = 98;
   const gridSize = tokenVectors.length * cellSize;
   const width = leftGutter + gridSize + 18;
   const height = topGutter + gridSize + 32;
@@ -62,12 +82,12 @@ export function CompactTokenAttentionTable() {
 
           return (
             <g key={`query-${token.token}`} transform={`translate(${x} ${topGutter - 8})`}>
-              <rect x={-(cellSize - 8) / 2} y="-43" width={cellSize - 8} height="30" rx="5" fill="rgba(255, 251, 244, 0.9)" stroke="var(--rule)" />
-              <text x="0" y="-30" textAnchor="middle" fill="#251f18" fontSize="9" fontWeight="700" style={{ fontFamily: "inherit" }}>
+              <rect x={-(cellSize - 4) / 2} y="-74" width={cellSize - 4} height="66" rx="6" fill="rgba(255, 251, 244, 0.9)" stroke="var(--rule)" />
+              <text x="0" y="-51" textAnchor="middle" fill="#251f18" fontSize="10" fontWeight="700" style={{ fontFamily: "inherit" }}>
                 {token.token}
               </text>
-              <text x="0" y="-18" textAnchor="middle" fill="rgba(37, 31, 24, 0.62)" fontSize="8" style={{ fontFamily: "inherit" }}>
-                Q{index + 1}
+              <text x="0" y="-29" textAnchor="middle" fill="#251f18" fontSize="9" fontWeight="600" style={{ fontFamily: "inherit" }}>
+                e<tspan baselineShift="sub" fontSize="7">{index + 1}</tspan> × W<tspan baselineShift="sub" fontSize="7">Q</tspan> = Q<tspan baselineShift="sub" fontSize="7">{index + 1}</tspan>
               </text>
               <line x1="0" y1="-8" x2="0" y2="0" stroke="rgba(37, 31, 24, 0.48)" strokeWidth="1.5" />
             </g>
@@ -79,14 +99,14 @@ export function CompactTokenAttentionTable() {
 
           return (
             <g key={`key-${token.token}`}>
-              <rect x="14" y={y - 15} width="88" height="30" rx="5" fill="rgba(255, 251, 244, 0.9)" stroke="var(--rule)" />
-              <text x="58" y={y - 2} textAnchor="middle" fill="#251f18" fontSize="9" fontWeight="700" style={{ fontFamily: "inherit" }}>
+              <rect x="8" y={y - 25} width="136" height="50" rx="6" fill="rgba(255, 251, 244, 0.9)" stroke="var(--rule)" />
+              <text x="76" y={y - 5} textAnchor="middle" fill="#251f18" fontSize="10" fontWeight="700" style={{ fontFamily: "inherit" }}>
                 {token.token}
               </text>
-              <text x="58" y={y + 10} textAnchor="middle" fill="rgba(37, 31, 24, 0.62)" fontSize="8" style={{ fontFamily: "inherit" }}>
-                K{index + 1}
+              <text x="76" y={y + 13} textAnchor="middle" fill="#347d74" fontSize="9" fontWeight="600" style={{ fontFamily: "inherit" }}>
+                W<tspan baselineShift="sub" fontSize="7">K</tspan> e<tspan baselineShift="sub" fontSize="7">{index + 1}</tspan> = K<tspan baselineShift="sub" fontSize="7">{index + 1}</tspan>
               </text>
-              <line x1="106" y1={y} x2={leftGutter - 8} y2={y} stroke="rgba(37, 31, 24, 0.48)" strokeWidth="1.5" />
+              <line x1="148" y1={y} x2={leftGutter - 8} y2={y} stroke="rgba(37, 31, 24, 0.48)" strokeWidth="1.5" />
             </g>
           );
         })}
@@ -117,7 +137,7 @@ export function CompactTokenAttentionTable() {
 
         {tokenVectors.map((keyToken, rowIndex) =>
           tokenVectors.map((queryToken, columnIndex) => {
-            const score = attentionColumns[columnIndex][rowIndex];
+            const score = displayScores[rowIndex][columnIndex];
             const radius = Math.min(5 + Math.sqrt(score) * 25, cellSize / 2 - 6);
             const x = leftGutter + columnIndex * cellSize + cellSize / 2;
             const y = topGutter + rowIndex * cellSize + cellSize / 2;
@@ -140,6 +160,8 @@ export function CompactTokenAttentionTable() {
         rows: keys K • columns: queries Q
         <br />
         green pairs share a feature, so their Q · K score is higher
+        <br />
+        mirrored query-key pairs have the same score in this toy example
         <br />
         each complete query column is normalized to add up to 1.00
       </i>
