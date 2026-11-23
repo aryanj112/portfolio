@@ -3118,3 +3118,66 @@ iframe {
     display: none;
   }
 }
+
+.wishlist h2 {
+  margin: 0 0 16px;
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+
+.wishlist .plainList li {
+  margin-bottom: 6px;
+}
+
+.wishlist .plainList ul {
+  margin: 6px 0 0;
+  padding-left: 22px;
+}
+
+.wishlist summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.wishlist summary::-webkit-details-marker {
+  display: none;
+}
+
+.wishlist summary::before {
+  content: "▸";
+  color: var(--muted);
+  transition: transform 0.2s ease;
+}
+
+.wishlist details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.wishlist summary h2 {
+  margin: 0;
+}
+
+.wishlist details[open] > summary {
+  margin-bottom: 16px;
+}
+
+.wishlist .plainList {
+  list-style: none;
+  padding-left: 0;
+}
+
+.wishlist .plainList ul {
+  list-style: disc;
+}
+
+.wishlistCategory {
+  font-weight: 600;
+  color: var(--text, inherit);
+}
+
+.wishlist .plainList ul {
+  padding-left: 44px;
+}
