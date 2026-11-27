@@ -36,6 +36,7 @@ export default function MoreMePage() {
                 <li>Good rugby shirts</li>
                 <li>Unique pants (not normal jeans, something cool and different)</li>
                 <li>Belt</li>
+                <li>Puffer</li>
               </ul>
             </li>
             <li>
