@@ -47,7 +47,7 @@ export default function MoreMePage() {
                 <li>The Picture of Dorian Gray</li>
               </ul>
             </li>
-            <li>📱 Phone case for iPhone 18 Pro</li>
+            <li>📷 Camera</li>
             <li>🧳 Suitcase (big or small, not sure yet)</li>
           </ul>
         </details>
