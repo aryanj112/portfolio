@@ -1,4 +1,4 @@
-import { type Ctx, type Extent, FLOOR_Y, type Rect, rect, seeded, sprite } from "./nook-pixels";
+import { type Ctx, disc, type Extent, FLOOR_Y, type Rect, rect, seeded, shape, sprite } from "./nook-pixels";
 
 /** Where the front of the house starts, in room pixels. */
 export const FACADE_X = 250;
@@ -14,33 +14,6 @@ export const cars: Car[] = [
   { id: "rivian", label: "Rivian R1T", hit: { x: 153, y: 119, w: 86, h: 34 } },
 ];
 export const FRONT_DOOR: Rect = { x: 268, y: 86, w: 30, h: 60 };
-
-type Points = [number, number][];
-
-/** Fill a polygon with whole pixels. */
-function shape(ctx: Ctx, color: string, ox: number, oy: number, points: Points) {
-  const ys = points.map(([, y]) => y);
-  for (let y = Math.min(...ys); y < Math.max(...ys); y += 1) {
-    const at = y + 0.5;
-    const xs = points
-      .flatMap(([x1, y1], i) => {
-        const [x2, y2] = points[(i + 1) % points.length];
-        return y1 <= at !== y2 <= at ? [x1 + ((at - y1) / (y2 - y1)) * (x2 - x1)] : [];
-      })
-      .sort((a, b) => a - b);
-    for (let i = 0; i + 1 < xs.length; i += 2) {
-      const from = Math.round(xs[i]);
-      rect(ctx, color, ox + from, oy + y, Math.round(xs[i + 1]) - from, 1);
-    }
-  }
-}
-
-function disc(ctx: Ctx, color: string, cx: number, cy: number, r: number) {
-  for (let y = -r; y < r; y += 1) {
-    const half = Math.round(Math.sqrt(r * r - (y + 0.5) ** 2));
-    rect(ctx, color, cx - half, cy + y, half * 2, 1);
-  }
-}
 
 function wheel(ctx: Ctx, cx: number, cy: number, r: number, rim: string) {
   disc(ctx, "#0b0b0e", cx, cy, r);
@@ -108,11 +81,11 @@ function drawJeep(ctx: Ctx, x: number, y: number) {
   rect(ctx, "#8fa6bd", x + 6, y + 4, 14, 8);
   shape(ctx, "#8fa6bd", x, y, [[23, 4], [37, 4], [41, 12], [23, 12]]);
   shape(ctx, "#c3d2e0", x, y, [[27, 12], [31, 4], [33, 4], [29, 12]]);
-  shape(ctx, "#e6a52e", x, y, [[2, 13], [64, 13], [65, 15], [65, 24], [2, 24]]);
-  rect(ctx, "#ffcf6e", x + 3, y + 13, 60, 1);
-  for (const line of [22, 43]) rect(ctx, "#a86f14", x + line, y + 14, 1, 9);
+  shape(ctx, "#2c2e36", x, y, [[2, 13], [64, 13], [65, 15], [65, 24], [2, 24]]);
+  rect(ctx, "#6a6f7c", x + 3, y + 13, 60, 1);
+  for (const line of [22, 43]) rect(ctx, "#121317", x + line, y + 14, 1, 9);
   rect(ctx, "#1d1e22", x + 24, y + 16, 3, 1);
-  rect(ctx, "#a86f14", x + 48, y + 16, 8, 1);
+  rect(ctx, "#121317", x + 48, y + 16, 8, 1);
   rect(ctx, "#1d1e22", x + 20, y + 23, 25, 2);
   shape(ctx, "#1d1e22", x, y, [[3, 21], [7, 15], [21, 15], [25, 21]]);
   shape(ctx, "#1d1e22", x, y, [[41, 21], [45, 15], [62, 15], [66, 18], [66, 20], [62, 21]]);

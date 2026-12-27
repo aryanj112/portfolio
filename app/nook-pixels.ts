@@ -57,3 +57,31 @@ export function drawFloor(ctx: Ctx, { left, right, bottom }: Extent) {
   }
   rect(ctx, "rgba(0,0,0,0.28)", left, FLOOR_Y, right - left, 1);
 }
+
+type Points = [number, number][];
+
+/** Fill a polygon with whole pixels. */
+export function shape(ctx: Ctx, color: string, ox: number, oy: number, points: Points) {
+  const ys = points.map(([, y]) => y);
+  for (let y = Math.min(...ys); y < Math.max(...ys); y += 1) {
+    const at = y + 0.5;
+    const xs = points
+      .flatMap(([x1, y1], i) => {
+        const [x2, y2] = points[(i + 1) % points.length];
+        return y1 <= at !== y2 <= at ? [x1 + ((at - y1) / (y2 - y1)) * (x2 - x1)] : [];
+      })
+      .sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const from = Math.round(xs[i]);
+      rect(ctx, color, ox + from, oy + y, Math.round(xs[i + 1]) - from, 1);
+    }
+  }
+}
+
+/** Filled circle. */
+export function disc(ctx: Ctx, color: string, cx: number, cy: number, r: number) {
+  for (let y = -r; y < r; y += 1) {
+    const half = Math.round(Math.sqrt(r * r - (y + 0.5) ** 2));
+    rect(ctx, color, cx - half, cy + y, half * 2, 1);
+  }
+}

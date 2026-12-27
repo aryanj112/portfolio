@@ -5,14 +5,15 @@ import Image from "next/image";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { TREE_HIT } from "./christmas-room";
 import { DreamCloud } from "./dream-cloud";
-import { cars, FRONT_DOOR } from "./driveway";
+import { type CarId, cars, FRONT_DOOR } from "./driveway";
 import { libraryBooks } from "./library-books";
 import { hitRect, LibraryScene, type Room, ROOMS } from "./library-scene";
 import { MusicAudio, type PieceId } from "./music-audio";
 import { musicCds, musicVinyls } from "./music-cds";
 import { isElectric, isGuitar, type MusicItem, type MusicItemId, musicItems, type PortraitId } from "./music-room";
-import { acousticSongs, electricSongs, nextSong, pianoSongs, singingSongs, type Song, spotifyUrl } from "./music-songs";
+import { acousticSongs, electricSongs, nextSong, pianoSongs, radioSongs, singingSongs, type Song, spotifyUrl } from "./music-songs";
 import { type Rect, SCENE_H, SCENE_W } from "./nook-pixels";
+import { NycDrive } from "./nyc-drive";
 import { place } from "./place";
 import { Wishlist } from "./wishlist";
 
@@ -55,6 +56,9 @@ export function LibraryNook() {
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [muted, setMuted] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [driving, setDriving] = useState<CarId | null>(null);
+  /** The house stops drawing while he is out in the car. */
+  const drivingRef = useRef(false);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -72,6 +76,11 @@ export function LibraryNook() {
     const audio = new MusicAudio();
     sceneRef.current = scene;
     audioRef.current = audio;
+    scene.onRoom = (next) => {
+      audio.stop();
+      setPlaying(null);
+      setRoom(next);
+    };
 
     const fit = () => {
       const { clientWidth: width, clientHeight: height } = stage;
@@ -102,6 +111,11 @@ export function LibraryNook() {
 
     let last = performance.now();
     const render = (now: number) => {
+      if (drivingRef.current) {
+        last = now;
+        frame = requestAnimationFrame(render);
+        return;
+      }
       const frameMs = Math.max(0, now - last);
       if (!still) {
         // Small steps keep him on pace when frames are slow; the cap stops
@@ -111,7 +125,7 @@ export function LibraryNook() {
           scene.update(Math.min(elapsed, 50));
           elapsed -= 50;
         }
-      }
+      } else scene.stroll(Math.min(frameMs, 50));
       last = now;
       const toward = mapTargetRef.current - zoom;
       zoom = still ? mapTargetRef.current : zoom + Math.sign(toward) * Math.min(Math.abs(toward), frameMs / MAP_ZOOM_MS);
@@ -165,6 +179,53 @@ export function LibraryNook() {
     };
   }, []);
 
+  // WASD or arrow keys walk him around the house.
+  useEffect(() => {
+    if (driving || mapOpen) return;
+    const held = new Set<"left" | "right">();
+    const move = () => {
+      const direction = held.size === 1 ? (held.has("left") ? -1 : 1) : 0;
+      if (sceneRef.current?.walk(direction) !== false) return;
+      audioRef.current?.stop();
+      setPlaying(null);
+    };
+    const sideFor = (code: string) =>
+      code === "KeyA" || code === "ArrowLeft" ? "left" : code === "KeyD" || code === "ArrowRight" ? "right" : null;
+    const press = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || dialogRef.current?.open) return;
+      const side = sideFor(event.code);
+      const up = event.code === "KeyW" || event.code === "ArrowUp";
+      if (!side && !up) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (side) {
+        held.add(side);
+        move();
+      } else if (sceneRef.current?.jump() === false) {
+        audioRef.current?.stop();
+        setPlaying(null);
+      }
+    };
+    const release = (event: KeyboardEvent) => {
+      const side = sideFor(event.code);
+      if (side && held.delete(side)) move();
+    };
+    const letGo = () => {
+      if (!held.size) return;
+      held.clear();
+      move();
+    };
+    window.addEventListener("keydown", press);
+    window.addEventListener("keyup", release);
+    window.addEventListener("blur", letGo);
+    return () => {
+      letGo();
+      window.removeEventListener("keydown", press);
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", letGo);
+    };
+  }, [driving, mapOpen]);
+
   const hover = (target: Hoverable) => ({
     onPointerEnter: () => setHovered(target),
     onPointerLeave: () => setHovered(null),
@@ -199,6 +260,23 @@ export function LibraryNook() {
     setHovered(null);
     setRoom(next);
     sceneRef.current?.goTo(next);
+  };
+
+  const getIn = (id: CarId) => {
+    stopMusic();
+    setHovered(null);
+    // Browsers only let the radio start later if it is set up inside this click.
+    audioRef.current?.unlock(radioSongs[0]);
+    sceneRef.current?.getIn(id, () => {
+      drivingRef.current = true;
+      setDriving(id);
+    });
+  };
+
+  const driveHome = () => {
+    drivingRef.current = false;
+    setDriving(null);
+    sceneRef.current?.getOut();
   };
 
   const showMap = (open: boolean) => {
@@ -243,24 +321,52 @@ export function LibraryNook() {
       return;
     }
 
+    const { source, banner } = songFor(item.id);
+    audio.unlock(source);
+    scene.use(item, () => startSong(item.id, source, banner));
+  };
+
+  const songFor = (id: MusicItemId): { source: Song | PieceId; banner?: Banner } => {
+    const cd = musicCds.find((disc) => disc.id === id);
+    const vinyl = musicVinyls.find((disc) => disc.id === id);
     let source: Song | PieceId = "blues";
     let banner: Banner | undefined;
-    if (isGuitar(item.id)) source = nextSong(isElectric(item.id) ? electricSongs : acousticSongs);
-    else if (item.id === "mic") source = nextSong(singingSongs);
-    else if (item.id === "piano") source = nextSong(pianoSongs, true);
+    if (isGuitar(id)) source = nextSong(isElectric(id) ? electricSongs : acousticSongs);
+    else if (id === "mic") source = nextSong(singingSongs);
+    else if (id === "piano") source = nextSong(pianoSongs, true);
     else if (vinyl) source = { ...nextSong(vinyl.songs), spotify: vinyl.spotify };
     else if (cd?.song) source = { ...cd.song, artist: cd.artist, spotify: cd.spotify };
     else if (cd) banner = { title: cd.album, artist: cd.artist, spotify: cd.spotify };
     if (typeof source !== "string") banner = source;
 
-    audio.unlock(source);
-    scene.use(item, () => {
-      setPlaying({ id: item.id, banner });
-      audio.play(source, () => {
+    return { source, banner };
+  };
+
+  const startSong = (id: MusicItemId, source: Song | PieceId, banner?: Banner) => {
+    const started = performance.now();
+    setPlaying({ id, banner });
+    audioRef.current?.play(source, () => {
+      // Keep the music going, unless the song never loaded (no connection).
+      if (performance.now() - started > 3000) playNext(id);
+      else {
         setPlaying(null);
-        scene.finish();
-      });
+        sceneRef.current?.finish();
+      }
     });
+  };
+
+  /** Another song on the same instrument or record, or the next CD on the wall. */
+  const playNext = (id: MusicItemId) => {
+    let next = id;
+    const cd = musicCds.findIndex((disc) => disc.id === id);
+    if (cd >= 0) {
+      next = musicCds[(cd + 1) % musicCds.length].id;
+      nextDiscRef.current.cd = cd + 2;
+      sceneRef.current?.changeDisc(next);
+    }
+    const { source, banner } = songFor(next);
+    audioRef.current?.unlock(source);
+    startSong(next, source, banner);
   };
 
   const toggleMuted = () => {
@@ -277,7 +383,7 @@ export function LibraryNook() {
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     const scene = sceneRef.current;
     swallowClickRef.current = false;
-    if (!scene || mapOpen || event.button !== 0 || !event.isPrimary) return;
+    if (!scene || mapOpen || driving || event.button !== 0 || !event.isPrimary) return;
     if ((event.target as Element).closest(".nookArrow, .nookSound, .nookMapButton, .nookNowPlaying, .nookDream, dialog")) return;
     const point = pointAt(event);
     const onGuy = scene.isOnGuy(point.x, point.y);
@@ -295,7 +401,7 @@ export function LibraryNook() {
   const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
     const scene = sceneRef.current;
     const stage = event.currentTarget;
-    if (!scene || mapOpen) return;
+    if (!scene || mapOpen || driving) return;
     const drag = dragRef.current;
     const point = pointAt(event);
 
@@ -342,7 +448,7 @@ export function LibraryNook() {
   const book = card?.kind === "book" ? libraryBooks[card.index] : null;
   const roomProps = (name: Room) => ({
     className: "nookRoom",
-    inert: mapOpen || room !== name,
+    inert: mapOpen || driving !== null || room !== name,
     ref: (element: HTMLDivElement | null) => {
       roomRefs.current[name] = element;
     },
@@ -379,9 +485,18 @@ export function LibraryNook() {
 
       <div {...roomProps("driveway")}>
         {cars.map(({ id, label, hit }) => (
-          <div key={id} className="nookItem nookLabel" data-side={sideOf(hit)} style={place(hit)} {...hover(id)}>
-            <span>{label}</span>
-          </div>
+          <button
+            key={id}
+            type="button"
+            className="nookItem"
+            data-side={sideOf(hit)}
+            aria-label={`Drive the ${label} around New York`}
+            style={place(hit)}
+            onClick={() => getIn(id)}
+            {...hover(id)}
+          >
+            <span aria-hidden="true">{`Drive the ${label}`}</span>
+          </button>
         ))}
         <button
           type="button"
@@ -449,7 +564,8 @@ export function LibraryNook() {
       {neighbors.map(
         ({ side, target }) =>
           target &&
-          !mapOpen && (
+          !mapOpen &&
+          !driving && (
             <button
               key={side}
               type="button"
@@ -493,6 +609,9 @@ export function LibraryNook() {
               Apple Music
             </a>
           )}
+          <button type="button" className="pixelButton" onClick={() => playing && playNext(playing.id)}>
+            Skip
+          </button>
         </div>
       )}
       {mapOpen && (
@@ -510,9 +629,11 @@ export function LibraryNook() {
           ))}
         </div>
       )}
+      {driving && audioRef.current && <NycDrive car={driving} audio={audioRef.current} onExit={driveHome} />}
       <button
         type="button"
         className="nookMapButton"
+        hidden={driving !== null}
         aria-label={mapOpen ? "Close the house map" : "Show the house map"}
         aria-expanded={mapOpen}
         onClick={() => showMap(!mapOpen)}

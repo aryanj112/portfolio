@@ -452,10 +452,10 @@ export function drawDiscWall(ctx: Ctx, outId: string | null, activeId: string | 
 
 function drawPiano(ctx: Ctx) {
   // Bench.
-  rect(ctx, "#5b1620", 140, 140, 15, 3);
-  rect(ctx, "#8e2432", 141, 139, 13, 2);
-  rect(ctx, "#141318", 141, 143, 2, 12);
-  rect(ctx, "#141318", 152, 143, 2, 12);
+  rect(ctx, "#5b1620", 140, 147, 15, 3);
+  rect(ctx, "#8e2432", 141, 146, 13, 2);
+  rect(ctx, "#141318", 141, 150, 2, 5);
+  rect(ctx, "#141318", 152, 150, 2, 5);
   // Raised lid.
   for (let i = 0; i < 30; i += 1) {
     const from = 176 + Math.floor(i * 0.25);

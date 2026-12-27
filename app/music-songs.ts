@@ -112,6 +112,30 @@ export const pianoSongs: Song[] = [
   ...balladSongs,
 ];
 
+/** A song already on the electric guitar list. */
+const onGuitar = (name: string) => electricSongs.find(({ title }) => title === name)!;
+
+/**
+ * Car radio, in station order. Anything by AC/DC brings out Comet and Grudge.
+ * To add a song, drop another entry in here.
+ */
+export const radioSongs: Song[] = [
+  { title: "Back In Black", artist: "AC/DC", preview: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/08/2e/ac/082eac8c-1d0e-f72f-7b37-b8e037ff1579/mzaf_7587164327744022409.plus.aac.p.m4a", link: "https://music.apple.com/us/album/back-in-black/574050396?i=574050602" },
+  onGuitar("Slow Dancing in a Burning Room"),
+  { title: "Snow (Hey Oh)", artist: "Red Hot Chili Peppers", preview: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/f8/6a/19/f86a1929-8879-3e67-1d68-c4ad4f51a92f/mzaf_12319267610582322660.plus.aac.p.m4a", link: "https://music.apple.com/us/album/snow-hey-oh/207928114?i=207928116" },
+  { title: "Gravity (Live)", artist: "John Mayer", preview: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/f7/09/f9/f709f9d3-0430-8a61-71db-21d60a46d8c2/mzaf_9847838209774690745.plus.aac.p.m4a", link: "https://music.apple.com/us/album/gravity-live-at-the-nokia-theatre-los-angeles-ca/388127285?i=388127511" },
+  { title: "Highway to Hell", artist: "AC/DC", preview: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/d0/54/a9/d054a909-fe00-757a-b5fb-3760ea7cdf13/mzaf_15087080229874880055.plus.aac.p.m4a", link: "https://music.apple.com/us/album/highway-to-hell/574043989?i=574044008" },
+  onGuitar("Wonderful Tonight"),
+  onGuitar("All Along the Watchtower"),
+  onGuitar("Voodoo Child (Slight Return)"),
+  { title: "Shoot to Thrill", artist: "AC/DC", preview: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/c1/fe/6c/c1fe6c5b-4167-f14f-2636-24654989bbd7/mzaf_1859727955076978451.plus.aac.p.m4a", link: "https://music.apple.com/us/album/shoot-to-thrill/574050396?i=574050498" },
+  { title: "Pride and Joy", artist: "Stevie Ray Vaughan", preview: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/f5/87/78/f5877804-62e0-f2fc-8389-e549c4acfa7d/mzaf_15270982712866952710.plus.aac.p.m4a", link: "https://music.apple.com/us/album/pride-and-joy/592756949?i=592756953" },
+  { title: "Mary Had a Little Lamb", artist: "Stevie Ray Vaughan", preview: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/b7/47/b1/b747b1da-aa26-fd76-1674-8d6f5cf21c59/mzaf_1138976722549151598.plus.aac.p.m4a", link: "https://music.apple.com/us/album/mary-had-a-little-lamb/592756949?i=592756959" },
+  onGuitar("Hey Joe"),
+  { title: "Breathe (In the Air)", artist: "Pink Floyd", preview: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/c1/fc/9d/c1fc9d5f-e0e5-29fa-5800-f158ac154794/mzaf_7407285776149284053.plus.aac.p.m4a", link: "https://music.apple.com/us/album/breathe-in-the-air/1665303755?i=1665303759" },
+  { title: "White Christmas", artist: "Eric Clapton", preview: "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/8d/0f/f9/8d0ff97d-5572-4b5a-d82b-08dbe6b408d9/mzaf_3762993883691653853.plus.aac.p.m4a", link: "https://music.apple.com/us/album/white-christmas/1592779078?i=1592779082" },
+];
+
 const queues = new Map<Song[], Song[]>();
 const lastPlayed = new Map<Song[], Song>();
 

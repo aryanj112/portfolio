@@ -1,5 +1,5 @@
 import { drawChristmasLife, drawChristmasRoom, TREE_STAND_X } from "./christmas-room";
-import { drawDriveway, drawDrivewaySky, drawHeadlights, drawSnowfall, type CarId, FACADE_X, FRONT_DOOR } from "./driveway";
+import { cars, drawDriveway, drawDrivewaySky, drawHeadlights, drawSnowfall, type CarId, FACADE_X, FRONT_DOOR } from "./driveway";
 import type { LibraryBook } from "./library-books";
 import { drawHouse, type HouseFrame } from "./house-exterior";
 import { type MusicCd, musicCds, type MusicVinyl, musicVinyls } from "./music-cds";
@@ -229,8 +229,7 @@ LEGS.sit = [
   "...jjjjjjjjjjj..",
   "...jjjjjjjjjjj..",
   "...JJJJJJJjjjJ..",
-  "..........jjjJ..",
-  "..........jjjJ..",
+  ...Array<string>(9).fill("..........jjjJ.."),
   "..........bbbb..",
   "..........bbbbb.",
 ];
@@ -471,7 +470,13 @@ export class LibraryScene {
   /** The cloud he is daydreaming, in room pixels. */
   private dream: Rect | null = null;
   private admiring = false;
+  /** Car he is sitting in. */
+  private inCar: CarId | null = null;
   private grabbed = false;
+  /** Which way the keyboard is walking him. */
+  private walking: -1 | 0 | 1 = 0;
+  /** Called when he walks through a doorway on his own. */
+  onRoom: (room: Room) => void = () => {};
   private fallSpeed: number | null = null;
 
   constructor(
@@ -554,6 +559,7 @@ export class LibraryScene {
 
   /** Is this screen point (in scene pixels) on him? */
   isOnGuy(viewX: number, viewY: number) {
+    if (this.inCar) return false;
     const x = viewX + this.camera - this.x;
     const y = viewY + this.extent().top - this.y;
     return Math.abs(x) <= 9 && y <= 2 && y >= -SPRITE_H - 1;
@@ -561,17 +567,71 @@ export class LibraryScene {
 
   /** Pick him up. Returns true if the music should carry on without him. */
   grab() {
+    const carryOn = this.interrupt();
+    this.grabbed = true;
+    this.fallSpeed = null;
+    this.panned = this.camera - this.origin(this.room);
+    return carryOn;
+  }
+
+  /** Forget whatever he was up to. Returns true if a disc is still playing. */
+  private interrupt() {
     const { record, disc } = this;
     this.dropEverything();
     this.record = record;
     // A disc that is playing stays in the player; one in his hands goes back on the wall.
     if (record) this.disc = disc;
     this.steps = [];
-    this.grabbed = true;
-    this.fallSpeed = null;
-    this.panned = this.camera - this.origin(this.room);
     this.ladderTarget = this.ladderX < SCENE_W / 2 ? LADDER_HOMES[0] : LADDER_HOMES[1];
     return record !== null;
+  }
+
+  /** Walk him with the keyboard; 0 stops. Returns true if the music should carry on. */
+  walk(direction: -1 | 0 | 1) {
+    if (this.grabbed || this.inCar) return true;
+    if (direction === 0) {
+      this.walking = 0;
+      return true;
+    }
+    const carryOn = this.interrupt();
+    this.panned = null;
+    this.walking = direction;
+    // Hop off the ladder if he was up there.
+    if (this.y < FEET_Y && this.fallSpeed === null) this.fallSpeed = 0;
+    return carryOn;
+  }
+
+  /** A little jump. Returns true if the music should carry on. */
+  jump() {
+    if (this.still || this.grabbed || this.inCar || this.y < FEET_Y) return true;
+    const { walking } = this;
+    const carryOn = this.interrupt();
+    this.walking = walking;
+    this.fallSpeed = -0.2;
+    return carryOn;
+  }
+
+  /** One frame of keyboard walking, straight through the doorways. */
+  stroll(ms: number) {
+    if (!this.walking || this.grabbed) return;
+    const { left, right } = this.extent();
+    const width = right - left;
+    this.facing = this.walking;
+    this.pose = "side";
+    this.x = Math.min(width * ROOMS.length - 9, Math.max(9, this.x + this.walking * ms * 0.13));
+    const room = ROOMS[Math.floor(this.x / width)];
+    if (room !== this.room) {
+      this.room = room;
+      this.record = null;
+      this.disc = null;
+      this.onRoom(room);
+    }
+    if (this.still) this.camera = this.cameraTarget();
+  }
+
+  /** Put another disc on without him walking over. */
+  changeDisc(id: MusicItemId) {
+    this.disc = [...musicCds, ...musicVinyls].find((disc) => disc.id === id) ?? null;
   }
 
   /** Move him so his collar follows the pointer. */
@@ -591,6 +651,37 @@ export class LibraryScene {
     } else {
       this.fallSpeed = 0;
     }
+  }
+
+  /** Walk over to a car and get in. `onOpen` runs once the headlights are on. */
+  getIn(id: CarId, onOpen: () => void) {
+    this.dropEverything();
+    this.panned = null;
+    const { hit } = cars.find((car) => car.id === id)!;
+    const sit = () => {
+      this.inCar = id;
+    };
+    if (this.still) {
+      this.steps = [];
+      this.x = this.at(hit.x + hit.w / 2);
+      sit();
+      onOpen();
+      return;
+    }
+    this.steps = [
+      { kind: "walk", x: hit.x + hit.w / 2, speed: 0.17 },
+      { kind: "wait", ms: 200, pose: "back" },
+      { kind: "run", action: sit },
+      { kind: "wait", ms: 600, pose: "back" },
+      { kind: "run", action: onOpen },
+    ];
+  }
+
+  /** Back in the driveway. */
+  getOut() {
+    this.inCar = null;
+    this.steps = [];
+    this.pose = "front";
   }
 
   /** Walk over to the tree, then open the wishlist. */
@@ -625,6 +716,7 @@ export class LibraryScene {
 
   /** Send him to fetch a book. `onOpen` runs once he has it open. */
   fetch(index: number, onOpen: () => void) {
+    this.walking = 0;
     this.held = null;
     this.panned = null;
     if (this.still) {
@@ -839,6 +931,8 @@ export class LibraryScene {
     this.guitar = null;
     this.performing = null;
     this.record = null;
+    this.inCar = null;
+    this.walking = 0;
     this.strapped = false;
     this.pluggedIn = false;
     this.disc = null;
@@ -900,6 +994,7 @@ export class LibraryScene {
       this.pose = "scared";
       return;
     }
+    this.stroll(ms);
     if (this.fallSpeed !== null) {
       this.fallSpeed += ms * 0.0009;
       this.y += this.fallSpeed * ms;
@@ -908,6 +1003,8 @@ export class LibraryScene {
       this.fallSpeed = null;
       if (this.steps.length === 0) this.steps = [{ kind: "wait", ms: 500, pose: "front" }];
     }
+
+    if (this.walking) return;
 
     const step = this.steps[0];
     if (!step) {
@@ -1064,7 +1161,7 @@ export class LibraryScene {
   }
 
   private drawYard(ctx: Ctx) {
-    drawHeadlights(ctx, this.hovered);
+    drawHeadlights(ctx, this.inCar ?? this.hovered);
     if (this.hovered === "door") this.drawBrackets(ctx, FRONT_DOOR);
   }
 
@@ -1205,6 +1302,7 @@ export class LibraryScene {
   }
 
   private drawGuy(ctx: Ctx) {
+    if (this.inCar) return;
     if (this.pose === "scared" || this.grabbed) {
       this.drawScared(ctx);
       return;
@@ -1218,7 +1316,7 @@ export class LibraryScene {
     const sitting = this.pose === "sit";
     // Nod along to whatever is playing.
     const nod = !walking && !this.still && (this.performing || this.record) && Math.floor(this.time / 300) % 2 ? 1 : 0;
-    const top = Math.round(this.y) - SPRITE_H + (sitting ? 6 : 0);
+    const top = Math.round(this.y) - SPRITE_H + (sitting ? -4 : 0);
     const flip = walking && this.facing < 0;
 
     if (onFloor) rect(ctx, "rgba(0,0,0,0.3)", left + 1, FEET_Y - 1, 14, 2);
@@ -1248,8 +1346,9 @@ export class LibraryScene {
     if (sitting) {
       // Reach for the keys.
       const press = nod;
-      rect(ctx, PALETTE.r, left + 8, top + 13, 7, 3);
-      rect(ctx, PALETTE.s, left + 15, top + 12 + press, 3, 2);
+      rect(ctx, PALETTE.r, left + 7, top + 12, 7, 3);
+      rect(ctx, PALETTE.r, left + 13, top + 9, 4, 4);
+      rect(ctx, PALETTE.s, left + 17, top + 6 + press, 3, 2);
     }
     if (this.guitar) {
       const beatDown = this.performing && !this.still && Math.floor(this.time / 150) % 2 ? 2 : 0;

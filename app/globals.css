@@ -3140,22 +3140,6 @@ iframe {
   border-bottom: 0;
 }
 
-/* Spread every link evenly across the bar. */
-@media (min-width: 761px) {
-  .pageFullScreen .mastheadTop {
-    gap: clamp(32px, 7vw, 120px);
-  }
-
-  .pageFullScreen .topNav {
-    flex: 1;
-    justify-content: space-between;
-  }
-
-  .pageFullScreen .topNavGroup {
-    display: contents;
-  }
-}
-
 .nook {
   position: relative;
   flex: 1;
@@ -3204,10 +3188,6 @@ iframe {
   cursor: pointer;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-}
-
-.nookLabel {
-  cursor: default;
 }
 
 .nook[data-grab="ready"],
@@ -3302,6 +3282,194 @@ iframe {
   bottom: 12px;
 }
 
+.nookMapButton[hidden] {
+  display: none;
+}
+
+.nycDrive {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  background: #1c3154;
+  color: #3a180a;
+  font-family: var(--font-pixel), monospace;
+  font-size: 1.3rem;
+  line-height: 1.1;
+  outline: none;
+}
+
+.nycDrive > canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+}
+
+.nycExit {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+}
+
+.nycSpeed {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  width: 148px;
+  height: 148px;
+}
+
+.nycSpot,
+.nycHint,
+.nycRadio {
+  position: absolute;
+  left: 50%;
+  margin: 0;
+  padding: 7px 16px 9px;
+  border: 4px solid #3a180a;
+  background: #f7e6c0;
+  box-shadow:
+    inset -4px -4px 0 #d9a866,
+    inset 4px 4px 0 #fff8e4;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.nycSpot {
+  top: 12px;
+  font-size: 1.6rem;
+}
+
+.nycSpot small {
+  margin-left: 8px;
+  color: #a3252f;
+  font-size: 1.2rem;
+}
+
+.nycSpot[data-open="false"] {
+  visibility: hidden;
+}
+
+.nycHint {
+  bottom: 14px;
+  pointer-events: none;
+}
+
+.nycRadio {
+  right: 12px;
+  bottom: 12px;
+  left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: max-content;
+  max-width: min(330px, calc(100% - 24px));
+  padding: 5px 10px 7px;
+  font-size: 1.1rem;
+  transform: none;
+}
+
+.nycRadio > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  justify-content: center;
+}
+
+.nycRadio a {
+  color: #a3252f;
+  text-decoration: underline;
+}
+
+.nycRadio .pixelButton {
+  flex: none;
+  padding: 5px 11px 7px;
+}
+
+/* On-screen steering for touch screens. */
+.nycPedals {
+  display: none;
+}
+
+.nycPedals button {
+  position: absolute;
+  bottom: 96px;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  padding: 0;
+  border: 4px solid #3a180a;
+  background: rgba(247, 230, 192, 0.88);
+  color: #3a180a;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.nycPedals svg {
+  width: 32px;
+  height: 32px;
+  fill: currentColor;
+  shape-rendering: crispEdges;
+  pointer-events: none;
+}
+
+.nycPedals [data-control="left"] {
+  left: 12px;
+}
+
+.nycPedals [data-control="right"] {
+  left: 88px;
+}
+
+.nycPedals [data-control="brake"] {
+  right: 88px;
+}
+
+.nycPedals [data-control="gas"] {
+  right: 12px;
+}
+
+@media (pointer: coarse), (max-width: 680px) {
+  .nycPedals {
+    display: block;
+  }
+
+  .nycPedals button {
+    bottom: 92px;
+  }
+
+  .nycHint {
+    display: none;
+  }
+
+  .nycSpot {
+    top: 162px;
+    left: 12px;
+    max-width: calc(100% - 190px);
+    font-size: 1.25rem;
+    transform: none;
+  }
+
+  .nycRadio {
+    right: 12px;
+    left: 12px;
+    justify-content: space-between;
+    width: auto;
+    max-width: none;
+  }
+
+  .nycSpeed {
+    top: 62px;
+    bottom: auto;
+    width: 92px;
+    height: 92px;
+  }
+}
+
 .nookNowPlaying {
   position: absolute;
   bottom: 12px;
@@ -3325,6 +3493,10 @@ iframe {
   line-height: 1.1;
   text-align: center;
   transform: translateX(-50%);
+}
+
+.nookNowPlaying .pixelButton {
+  padding: 1px 10px 3px;
 }
 
 .nookNowPlaying a {

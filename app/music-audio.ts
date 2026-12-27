@@ -38,6 +38,8 @@ export class MusicAudio {
   private readonly clip = new Audio();
   private clipWanted = false;
   private timer = 0;
+  /** Goes up whenever the music changes, so a cancelled song can't report back. */
+  private turn = 0;
   private muted = false;
   private readonly strings = new Map<string, AudioBuffer>();
 
@@ -79,9 +81,13 @@ export class MusicAudio {
       clip.currentTime = 0;
       clip.muted = this.muted;
       clip.volume = 0.7;
-      clip.onended = onEnd;
-      clip.onerror = onEnd;
-      clip.play().catch(onEnd);
+      const { turn } = this;
+      const done = () => {
+        if (turn === this.turn) onEnd();
+      };
+      clip.onended = done;
+      clip.onerror = done;
+      clip.play().catch(done);
       return;
     }
     const piece = PIECES[source];
@@ -101,6 +107,7 @@ export class MusicAudio {
   }
 
   stop() {
+    this.turn += 1;
     this.clipWanted = false;
     this.clip.onended = null;
     this.clip.onerror = null;

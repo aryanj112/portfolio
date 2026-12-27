@@ -1,0 +1,326 @@
+import { makeCanvas } from "./nyc-art";
+
+/** A tiny software 3D renderer: textured walls, a flat ground, cutout sprites and flat-colored cars, all depth-tested. */
+export type Tex = { w: number; h: number; data: Uint32Array };
+/** Upright rectangle from (x1, y1) to (x2, y2), left to right as seen from outside. */
+export type Wall = {
+  x1: number; y1: number; x2: number; y2: number; z0: number; z1: number;
+  tex: Tex; u0: number; u1: number; v0: number; v1: number; light: number;
+};
+export type Point = [x: number, y: number, z: number];
+export type Camera = { x: number; y: number; z: number; yaw: number; focal: number; horizon: number };
+export type Beam = { x: number; y: number; angle: number };
+
+const NEAR = 4;
+const FAR = 1300;
+const HAZE = [143, 150, 189];
+const WATER = 0xff54311c;
+const SKY = [[18, 28, 66], [38, 46, 98], [74, 78, 136], [112, 112, 164], [143, 150, 189]];
+
+export function toTex(canvas: HTMLCanvasElement): Tex {
+  const { width: w, height: h } = canvas;
+  return { w, h, data: new Uint32Array(canvas.getContext("2d")!.getImageData(0, 0, w, h).data.buffer) };
+}
+
+/**
+ * The ground is huge, so up close it is stored as one byte per pixel into a list of colors, with two smaller
+ * full-color copies for the distance so far-away street markings don't sparkle.
+ */
+export type Ground = { w: number; h: number; cells: Uint8Array; colors: Uint32Array; far: Tex[] };
+/** Colors past this one are the same colors with a tire track over them. */
+export const TRACK = 128;
+const STRIP = 1000;
+
+export function buildGround(w: number, h: number, paint: (ctx: CanvasRenderingContext2D, top: number, height: number) => void): Ground {
+  const cells = new Uint8Array(w * h);
+  const colors = new Uint32Array(256);
+  const known = new Map<number, number>();
+  const far = [2, 4].map((step) => ({ w: w / step, h: h / step, data: new Uint32Array((w / step) * (h / step)) }));
+  const strip = makeCanvas(w, STRIP);
+  const ctx = strip.getContext("2d", { willReadFrequently: true })!;
+  const small = far.map((level) => {
+    const canvas = makeCanvas(level.w, (STRIP * level.w) / w);
+    return { level, canvas, ctx: canvas.getContext("2d", { willReadFrequently: true })! };
+  });
+  for (let top = 0; top < h; top += STRIP) {
+    const height = Math.min(STRIP, h - top);
+    ctx.setTransform(1, 0, 0, 1, 0, -top);
+    paint(ctx, top, height);
+    const pixels = new Uint32Array(ctx.getImageData(0, 0, w, height).data.buffer);
+    let last = -1;
+    let index = 0;
+    for (let i = 0, at = top * w; i < pixels.length; i += 1, at += 1) {
+      const pixel = pixels[i];
+      if (pixel !== last) {
+        last = pixel;
+        let entry = known.get(pixel);
+        if (entry === undefined) {
+          entry = Math.min(TRACK - 1, known.size);
+          known.set(pixel, entry);
+          colors[entry] = pixel;
+          // Never darker than wet asphalt.
+          colors[entry + TRACK] = (pixel & 255) > 60 ? (0xff000000 | (((pixel >> 1) & 0x7f7f7f) + 0x1c1610)) >>> 0 : pixel;
+        }
+        index = entry;
+      }
+      cells[at] = index;
+    }
+    for (const { level, canvas, ctx: smallCtx } of small) {
+      smallCtx.drawImage(strip, 0, 0, canvas.width, canvas.height);
+      const rows = Math.round((height * level.w) / w);
+      level.data.set(new Uint32Array(smallCtx.getImageData(0, 0, level.w, rows).data.buffer), Math.round((top * level.w) / w) * level.w);
+    }
+  }
+  return { w, h, cells, colors, far };
+}
+
+const haze = (z: number) => Math.min(0.92, Math.max(0, (z - 170) / 900));
+/** Darken or brighten a pixel, then fade it into the winter haze. */
+function tint(pixel: number, keep: number, r: number, g: number, b: number) {
+  const nr = ((pixel & 255) * keep + r) >> 8;
+  const ng = (((pixel >> 8) & 255) * keep + g) >> 8;
+  const nb = (((pixel >> 16) & 255) * keep + b) >> 8;
+  return (0xff000000 | ((nb > 255 ? 255 : nb) << 16) | ((ng > 255 ? 255 : ng) << 8) | (nr > 255 ? 255 : nr)) >>> 0;
+}
+
+export class Renderer {
+  image = new ImageData(1, 1);
+  private w = 1;
+  private h = 1;
+  private color = new Uint32Array(1);
+  private depth = new Float32Array(1);
+  private cam: Camera = { x: 0, y: 0, z: 1, yaw: 0, focal: 1, horizon: 0 };
+  private sin = 0;
+  private cos = 1;
+  private readonly skyline: number[] = [];
+
+  constructor() {
+    // Hazy towers all the way around the horizon.
+    let tall = 10;
+    for (let i = 0; i < 1024; i += 1) {
+      if (i % 9 === 0) tall = 6 + ((i * 7919) % 23) + ((i * 31) % 11 === 0 ? 16 : 0);
+      this.skyline.push(tall);
+    }
+  }
+
+  begin(w: number, h: number, cam: Camera) {
+    if (w !== this.w || h !== this.h) {
+      this.w = w;
+      this.h = h;
+      this.image = new ImageData(w, h);
+      this.color = new Uint32Array(this.image.data.buffer);
+      this.depth = new Float32Array(w * h);
+    }
+    this.cam = cam;
+    this.sin = Math.sin(cam.yaw);
+    this.cos = Math.cos(cam.yaw);
+    this.depth.fill(Infinity);
+    this.drawSky();
+  }
+
+  /** World position to [sideways, ahead] from the camera. */
+  private toCamera(x: number, y: number): [number, number] {
+    const dx = x - this.cam.x;
+    const dy = y - this.cam.y;
+    return [dx * this.cos + dy * this.sin, dx * this.sin - dy * this.cos];
+  }
+
+  private drawSky() {
+    const { w, h, color, cam } = this;
+    const horizon = Math.min(h, Math.ceil(cam.horizon) + 1);
+    for (let y = 0; y < horizon; y += 1) {
+      const [r, g, b] = SKY[Math.min(4, Math.floor((y / cam.horizon) * 5))];
+      color.fill((0xff000000 | (b << 16) | (g << 8) | r) >>> 0, y * w, (y + 1) * w);
+    }
+    for (let x = 0; x < w; x += 1) {
+      const angle = cam.yaw + Math.atan((x - w / 2) / cam.focal);
+      const tall = Math.round((this.skyline[Math.floor((angle / (Math.PI * 2)) * 1024) & 1023] * cam.focal) / 260);
+      for (let y = Math.max(0, horizon - tall); y < horizon; y += 1) color[y * w + x] = 0xffa8807a;
+    }
+  }
+
+  ground({ w: gw, h: gh, cells, colors, far }: Ground, beam: Beam) {
+    const { w, h, color, depth, cam, sin, cos } = this;
+    const beamSin = Math.sin(beam.angle);
+    const beamCos = Math.cos(beam.angle);
+    for (let y = Math.max(0, Math.floor(cam.horizon) + 1); y < h; y += 1) {
+      const z = (cam.z * cam.focal) / (y + 0.5 - cam.horizon);
+      const fog = haze(z);
+      const keep = Math.round(256 * (1 - fog));
+      const [r, g, b] = HAZE.map((value) => value * 256 * fog);
+      const blur = (z * z) / (cam.focal * cam.z) / 2;
+      const level = blur < 1 ? 0 : blur < 2.5 ? 1 : 2;
+      const { w: tw, h: th } = level ? far[level - 1] : { w: gw, h: gh };
+      const data = level ? far[level - 1].data : null;
+      const step = z / cam.focal;
+      const size = 1 << level;
+      let side = (0.5 - w / 2) * step;
+      for (let x = 0, at = y * w; x < w; x += 1, at += 1, side += step) {
+        if (depth[at] <= z) continue;
+        const wx = cam.x + sin * z + cos * side;
+        const wy = cam.y - cos * z + sin * side;
+        const tx = Math.floor(wx / size);
+        const ty = Math.floor(wy / size);
+        const pixel = tx < 0 || ty < 0 || tx >= tw || ty >= th ? WATER : data ? data[ty * tw + tx] : colors[cells[ty * tw + tx]];
+        let bright = keep;
+        if (z < 260) {
+          // Headlights on the road.
+          const ahead = (wx - beam.x) * beamSin - (wy - beam.y) * beamCos;
+          const off = Math.abs((wx - beam.x) * beamCos + (wy - beam.y) * beamSin);
+          if (ahead > 12 && ahead < 120 && off < 4 + ahead * 0.3) bright = ahead < 70 ? 370 : 310;
+        }
+        color[at] = tint(pixel, bright, r, g, b);
+        depth[at] = z;
+      }
+    }
+  }
+
+  wall(wall: Wall) {
+    const { w, h, color, depth, cam } = this;
+    let [ax, az] = this.toCamera(wall.x1, wall.y1);
+    let [bx, bz] = this.toCamera(wall.x2, wall.y2);
+    if ((az < NEAR && bz < NEAR) || ax * bz >= bx * az || (az > FAR && bz > FAR)) return;
+    let { u0, u1 } = wall;
+    if (az < NEAR) {
+      const t = (NEAR - az) / (bz - az);
+      ax += (bx - ax) * t;
+      u0 += (u1 - u0) * t;
+      az = NEAR;
+    } else if (bz < NEAR) {
+      const t = (NEAR - bz) / (az - bz);
+      bx += (ax - bx) * t;
+      u1 += (u0 - u1) * t;
+      bz = NEAR;
+    }
+    const left = w / 2 + (cam.focal * ax) / az;
+    const right = w / 2 + (cam.focal * bx) / bz;
+    const from = Math.max(0, Math.ceil(left - 0.5));
+    const to = Math.min(w - 1, Math.ceil(right - 0.5) - 1);
+    const { tex, v0, v1 } = wall;
+    for (let x = from; x <= to; x += 1) {
+      const t = (x + 0.5 - left) / (right - left);
+      const inverse = (1 - t) / az + t / bz;
+      const z = 1 / inverse;
+      const u = Math.min(tex.w - 1, Math.max(0, Math.floor((((1 - t) * u0) / az + (t * u1) / bz) * z)));
+      const top = cam.horizon - (cam.focal * (wall.z1 - cam.z)) / z;
+      const bottom = cam.horizon - (cam.focal * (wall.z0 - cam.z)) / z;
+      const step = (v1 - v0) / (bottom - top);
+      const fog = haze(z);
+      const keep = Math.round(256 * (1 - fog) * wall.light);
+      const r = HAZE[0] * 256 * fog;
+      const g = HAZE[1] * 256 * fog;
+      const b = HAZE[2] * 256 * fog;
+      const first = Math.max(0, Math.ceil(top - 0.5));
+      const last = Math.min(h - 1, Math.ceil(bottom - 0.5) - 1);
+      let v = v0 + (first + 0.5 - top) * step;
+      for (let y = first, at = first * w + x; y <= last; y += 1, at += w, v += step) {
+        if (z >= depth[at]) continue;
+        const pixel = tex.data[Math.min(tex.h - 1, Math.floor(v)) * tex.w + u];
+        if (pixel >>> 24 < 128) continue;
+        color[at] = tint(pixel, keep, r, g, b);
+        depth[at] = z;
+      }
+    }
+  }
+
+  /** Flat cutout that always faces the camera, standing on (x, y) at height z. */
+  sprite(tex: Tex, x: number, y: number, z: number, scale = 1, nearest = NEAR) {
+    const { w, h, color, depth, cam } = this;
+    const [cx, cz] = this.toCamera(x, y);
+    if (cz < nearest || cz > FAR) return;
+    const size = (cam.focal / cz) * scale;
+    const left = w / 2 + (cam.focal * cx) / cz - (tex.w * size) / 2;
+    const bottom = cam.horizon - (cam.focal * (z - cam.z)) / cz;
+    const top = bottom - tex.h * size;
+    const fog = haze(cz);
+    const keep = Math.round(256 * (1 - fog));
+    const [r, g, b] = HAZE.map((value) => value * 256 * fog);
+    const lastX = Math.min(w - 1, Math.ceil(left + tex.w * size - 0.5) - 1);
+    const lastY = Math.min(h - 1, Math.ceil(bottom - 0.5) - 1);
+    for (let py = Math.max(0, Math.ceil(top - 0.5)); py <= lastY; py += 1) {
+      const row = Math.min(tex.h - 1, Math.floor((py + 0.5 - top) / size)) * tex.w;
+      for (let px = Math.max(0, Math.ceil(left - 0.5)); px <= lastX; px += 1) {
+        const at = py * w + px;
+        if (cz >= depth[at]) continue;
+        const pixel = tex.data[row + Math.min(tex.w - 1, Math.floor((px + 0.5 - left) / size))];
+        if (pixel >>> 24 < 128) continue;
+        color[at] = tint(pixel, keep, r, g, b);
+        depth[at] = cz;
+      }
+    }
+  }
+
+  /** Flat four-sided face. `shadow` darkens whatever is already there instead. */
+  face(points: Point[], [red, green, blue]: number[], light: number, shadow = false) {
+    const { w, h, color, depth, cam } = this;
+    const flat: [number, number, number][] = [];
+    for (const [x, y, z] of points) {
+      const [cx, cz] = this.toCamera(x, y);
+      if (cz < 2 || cz > FAR) return;
+      flat.push([w / 2 + (cam.focal * cx) / cz, cam.horizon - (cam.focal * (z - cam.z)) / cz, 1 / cz]);
+    }
+    let area = 0;
+    flat.forEach(([x, y], i) => {
+      const [nx, ny] = flat[(i + 1) % flat.length];
+      area += x * ny - nx * y;
+    });
+    if (area <= 0.01) return;
+    // 1/z is a plane across the screen.
+    const [[x0, y0, q0], [x1, y1, q1], [x2, y2, q2]] = flat;
+    const [x3, y3, q3] = flat[3];
+    let det = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+    let [ex, ey, eq] = [x1, y1, q1];
+    if (Math.abs(det) < 0.01) {
+      [ex, ey, eq] = [x3, y3, q3];
+      det = (ex - x0) * (y2 - y0) - (x2 - x0) * (ey - y0);
+      if (Math.abs(det) < 0.01) return;
+    }
+    const slopeX = ((eq - q0) * (y2 - y0) - (q2 - q0) * (ey - y0)) / det;
+    const slopeY = ((q2 - q0) * (ex - x0) - (eq - q0) * (x2 - x0)) / det;
+    const fog = haze(1 / q0);
+    const mix = (value: number, i: number) => Math.min(255, Math.round(value * light * (1 - fog) + HAZE[i] * fog));
+    const fill = (0xff000000 | (mix(blue, 2) << 16) | (mix(green, 1) << 8) | mix(red, 0)) >>> 0;
+    const xs = flat.map((point) => point[0]);
+    const ys = flat.map((point) => point[1]);
+    const lastY = Math.min(h - 1, Math.floor(Math.max(...ys)));
+    const lastX = Math.min(w - 1, Math.floor(Math.max(...xs)));
+    for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= lastY; y += 1) {
+      for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= lastX; x += 1) {
+        const px = x + 0.5;
+        const py = y + 0.5;
+        let inside = true;
+        for (let i = 0; i < 4 && inside; i += 1) {
+          const [ax, ay] = flat[i];
+          const [bx, by] = flat[(i + 1) % 4];
+          inside = (bx - ax) * (py - ay) - (by - ay) * (px - ax) >= 0;
+        }
+        if (!inside) continue;
+        const at = y * w + x;
+        const z = 1 / (q0 + (px - x0) * slopeX + (py - y0) * slopeY);
+        if (shadow) {
+          if (z < depth[at] + 3) color[at] = tint(color[at], 130, 0, 0, 0);
+        } else if (z < depth[at]) {
+          color[at] = fill;
+          depth[at] = z;
+        }
+      }
+    }
+  }
+
+  /** Square speck: snow, sparks, dust. */
+  speck(x: number, y: number, z: number, size: number, pixel: number, biggest = 4) {
+    const { w, h, color, depth, cam } = this;
+    const [cx, cz] = this.toCamera(x, y);
+    if (cz < 5) return;
+    const px = Math.floor(w / 2 + (cam.focal * cx) / cz);
+    const py = Math.floor(cam.horizon - (cam.focal * (z - cam.z)) / cz);
+    const wide = Math.min(biggest, Math.max(1, Math.round((cam.focal * size) / cz)));
+    for (let dy = 0; dy < wide; dy += 1) {
+      for (let dx = 0; dx < wide; dx += 1) {
+        if (px + dx < 0 || py + dy < 0 || px + dx >= w || py + dy >= h) continue;
+        const at = (py + dy) * w + px + dx;
+        if (cz < depth[at]) color[at] = pixel;
+      }
+    }
+  }
+}
