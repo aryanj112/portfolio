@@ -1,11 +1,15 @@
 "use client";
 
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import type { Star } from "./concert";
+import { MayorTalk, ParkVideo } from "./mayor-talk";
 import { DriveRadio } from "./drive-radio";
 import type { PlaceId } from "./drive-world";
 import type { CarId } from "./driveway";
 import type { MusicAudio } from "./music-audio";
-import { type Control, DriveScene } from "./nyc-scene";
+import { type Control, DriveScene, type Hop } from "./nyc-scene";
+import { type Song } from "./music-songs";
+import { type SkyAct } from "./sky-show";
 
 const KEYS: Record<string, Control> = {
   KeyW: "gas", ArrowUp: "gas", KeyS: "brake", ArrowDown: "brake",
@@ -24,6 +28,8 @@ const CONTROLS = [
   ["F", "next song"],
   ["G", "last song"],
   ["E", "switch station"],
+  ["X", "get out, get in, talk"],
+  ["2", "sport or calm, run or walk"],
   ["Esc", "drive home"],
   ["H", "hide this"],
 ];
@@ -33,11 +39,25 @@ const DIAL_MAX = 220;
 /** The dial sweeps from lower left, over the top, to lower right. */
 const dialAngle = (mph: number) => -120 + (Math.min(mph, DIAL_MAX) / DIAL_MAX) * 240;
 
-const WELCOME: Record<PlaceId, string> = {
+const CONCERT = "Pop-up concert at the Brooklyn Bridge!";
+const WELCOME: Record<Exclude<PlaceId, "sf">, string> = {
   ny: "Back in New York",
   road: "Heading across the country",
-  sf: "Welcome to San Francisco",
 };
+
+type Show = "fight" | SkyAct;
+
+/** Who turns up for a song. Shoot to Thrill is sometimes just Comet and his partner showing off. */
+function showFor(song: Song | null): Show {
+  if (song && /Santa|Christmas|Mistletoe|Jingle/i.test(song.title)) return "santa";
+  if (song?.artist !== "AC/DC") return null;
+  return song.title === "Shoot to Thrill" && Math.random() < 0.5 ? "duo" : "fight";
+}
+
+function putOn(scene: DriveScene, show: Show) {
+  scene.heroes = show === "fight";
+  scene.sky.act = show === "fight" ? null : show;
+}
 
 /** Mini New York, the highway and San Francisco, full screen, with the car radio on. */
 export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio; onExit: () => void }) {
@@ -46,8 +66,18 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
   const sceneRef = useRef<DriveScene | null>(null);
   const speedRef = useRef<SVGTextElement>(null);
   const needleRef = useRef<SVGGElement>(null);
-  const heroesRef = useRef(true);
+  const starRef = useRef<Star | null>(null);
+  const showRef = useRef<{ song: string; show: Show }>({ song: "", show: null });
   const [place, setPlace] = useState<PlaceId>("ny");
+  const [hop, setHop] = useState<Hop | null>(null);
+  /** Easy driving and walking, instead of sport mode and running. */
+  const [calm, setCalm] = useState(false);
+  const [onFoot, setOnFoot] = useState(false);
+  const [videoOver, setVideoOver] = useState(false);
+  const [talking, setTalking] = useState(false);
+  const [crackle, setCrackle] = useState(false);
+  const [curtain, setCurtain] = useState(false);
+  const [meeting, setMeeting] = useState(false);
   const [street, setStreet] = useState("");
   const [spot, setSpot] = useState<string | null>(null);
   const [count, setCount] = useState([0, 0]);
@@ -59,7 +89,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
     else localStorage.setItem(CONTROLS_KEY, "1");
   }, [showControls]);
 
-  const startDriving = () => setHint((now) => (now?.startsWith("WASD") ? null : now));
+  const startDriving = () => setHint((now) => (now?.startsWith("WASD") ? (starRef.current ? CONCERT : null) : now));
 
   // Messages after the first one clear themselves.
   useEffect(() => {
@@ -75,15 +105,26 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
     if (!stage || !canvas || !output) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scene = new DriveScene(car, still);
-    scene.heroes = heroesRef.current;
+    putOn(scene, showRef.current.show);
+    scene.concert = starRef.current;
     scene.onLandmark = (name, found, total) => {
       setSpot(name);
       setCount([found, total]);
     };
     scene.onStreet = setStreet;
+    scene.onMeet = (near) => {
+      setMeeting(near);
+      setVideoOver(near && scene.strolling);
+    };
+    setOnFoot(false);
+    scene.onFoot = setOnFoot;
+    scene.onTalk = () => setTalking(true);
+    scene.onHop = setHop;
+    scene.onCrackle = setCrackle;
     scene.onPlace = (next) => {
       setPlace(next);
-      setHint(WELCOME[next]);
+      if (next === "sf") setCurtain(true);
+      else setHint(WELCOME[next]);
     };
     sceneRef.current = scene;
     const buffer = document.createElement("canvas");
@@ -129,7 +170,9 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
         event.preventDefault();
         scene.keys.add(control);
         startDriving();
-      } else if (event.code === "KeyH" && !event.repeat) setShowControls((shown) => !shown);
+      } else if (event.code === "KeyX" && !event.repeat) scene.hopOut();
+      else if (event.code === "Digit2" && !event.repeat) setCalm((now) => !now);
+      else if (event.code === "KeyH" && !event.repeat) setShowControls((shown) => !shown);
     };
     const release = (event: KeyboardEvent) => scene.keys.delete(KEYS[event.code]);
     const letGo = () => scene.keys.clear();
@@ -146,6 +189,10 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
       sceneRef.current = null;
     };
   }, [car]);
+
+  useEffect(() => {
+    if (sceneRef.current) sceneRef.current.calm = calm;
+  }, [calm, car]);
 
   const hold = (control: Control) => {
     const release = () => sceneRef.current?.keys.delete(control);
@@ -168,7 +215,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
       ref={stageRef}
       className="nycDrive"
       role="application"
-      aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, H to hide the controls list, Escape to go home."
+      aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, X to get out of the car or back in around Central Park, H to hide the controls list, Escape to go home."
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key === "Escape") onExit();
@@ -178,7 +225,24 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
       <button type="button" className="pixelButton nycExit" onClick={onExit}>
         Drive home
       </button>
-      <div className="nycControls">
+      {meeting && !videoOver && (
+        <ParkVideo
+          onDone={() => {
+            setVideoOver(true);
+            if (sceneRef.current) sceneRef.current.strolling = true;
+          }}
+        />
+      )}
+      {talking && (
+        <MayorTalk
+          onClose={() => {
+            setTalking(false);
+            if (sceneRef.current) sceneRef.current.talking = false;
+            stageRef.current?.focus();
+          }}
+        />
+      )}
+      <div className="nycControls" hidden={meeting && !videoOver}>
         <button type="button" className="pixelButton" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>
           {showControls ? "Hide controls" : "Controls"}
         </button>
@@ -193,32 +257,37 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
           </dl>
         )}
       </div>
-      <svg className="nycSpeed" viewBox="0 0 120 120" aria-hidden="true">
-        <circle cx="60" cy="60" r="57" fill="#3a180a" />
-        <circle cx="60" cy="60" r="52" fill="#f7e6c0" />
-        <circle cx="60" cy="60" r="47" fill="#1d1e26" />
-        {Array.from({ length: 23 }, (_, i) => (
-          <rect
-            key={i}
-            x="58.5"
-            y="16"
-            width="3"
-            height={i % 4 ? 5 : 10}
-            fill={i > 17 ? "#ff4a3c" : "#fff8e4"}
-            transform={`rotate(${dialAngle(i * 10)} 60 60)`}
-          />
-        ))}
-        <g ref={needleRef} transform={`rotate(${dialAngle(0)} 60 60)`}>
-          <path d="M58 66h4V24h-4z" fill="#ff8a2e" />
-        </g>
-        <circle cx="60" cy="60" r="6" fill="#f7e6c0" />
-        <text ref={speedRef} x="60" y="88" fill="#fff8e4" fontSize="24" textAnchor="middle">
-          0
-        </text>
-        <text x="60" y="100" fill="#d9a866" fontSize="11" textAnchor="middle">
-          MPH
-        </text>
-      </svg>
+      <div hidden={onFoot}>
+        <svg className="nycSpeed" viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="60" cy="60" r="57" fill="#3a180a" />
+          <circle cx="60" cy="60" r="52" fill="#f7e6c0" />
+          <circle cx="60" cy="60" r="47" fill="#1d1e26" />
+          {Array.from({ length: 23 }, (_, i) => (
+            <rect
+              key={i}
+              x="58.5"
+              y="16"
+              width="3"
+              height={i % 4 ? 5 : 10}
+              fill={i > 17 ? "#ff4a3c" : "#fff8e4"}
+              transform={`rotate(${dialAngle(i * 10)} 60 60)`}
+            />
+          ))}
+          <g ref={needleRef} transform={`rotate(${dialAngle(0)} 60 60)`}>
+            <path d="M58 66h4V24h-4z" fill="#ff8a2e" />
+          </g>
+          <circle cx="60" cy="60" r="6" fill="#f7e6c0" />
+          <text ref={speedRef} x="60" y="88" fill="#fff8e4" fontSize="24" textAnchor="middle">
+            0
+          </text>
+          <text x="60" y="100" fill="#d9a866" fontSize="11" textAnchor="middle">
+            MPH
+          </text>
+        </svg>
+      </div>
+      <button type="button" className="nycMode" data-foot={onFoot} onPointerDown={(event) => event.preventDefault()} onClick={() => setCalm((now) => !now)}>
+        {onFoot ? (calm ? "Walk" : "Run") : calm ? "Calm" : "Sport"}
+      </button>
       {street && (
         <p className="nycStreet" role="status">
           {street}
@@ -231,13 +300,32 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
           </>
         )}
       </p>
+      {hop && !talking && (
+        <button type="button" className="pixelButton nycHop" onPointerDown={(event) => event.preventDefault()} onClick={() => sceneRef.current?.hopOut()}>
+          {hop === "talk" ? "Talk to Mayor Mamdani" : hop === "in" ? "Get in" : "Get out"} <kbd>X</kbd>
+        </button>
+      )}
+      {curtain && (
+        <p className="nycCurtain" role="status" onAnimationEnd={() => setCurtain(false)}>
+          Welcome to the performance
+        </p>
+      )}
       {hint && <p className="nycHint">{hint}</p>}
       <DriveRadio
         audio={audio}
         place={place}
-        onSong={(song) => {
-          heroesRef.current = song?.artist === "AC/DC";
-          if (sceneRef.current) sceneRef.current.heroes = heroesRef.current;
+        ipod={onFoot}
+        paused={(meeting && !videoOver) || talking}
+        crackle={crackle}
+        onSong={(song, station) => {
+          const star = song && (station === "bieber" || station === "adele") ? station : null;
+          const scene = sceneRef.current;
+          if (scene && star && scene.concert !== star && place === "ny") setHint((now) => (now?.startsWith("WASD") ? now : CONCERT));
+          starRef.current = star;
+          if (scene) scene.concert = star;
+          const name = song?.title ?? "";
+          if (name !== showRef.current.song) showRef.current = { song: name, show: showFor(song) };
+          if (sceneRef.current) putOn(sceneRef.current, showRef.current.show);
         }}
       />
       <div className="nycPedals">

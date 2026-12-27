@@ -2,9 +2,10 @@ import {
   BLOCK_H, BLOCK_W, CITY_CARS, createBuilder, gridStreet, gridTraffic, hangCables, type Landmark, LOT, makeWalkers, ROAD, shoreAt as shoreOf, SIDEWALK, type Skin,
   type Style, toLine, whole, within, type World,
 } from "./drive-world";
+import { makeMeetup } from "./knicks";
 import { type Ctx, disc, type Rect, rect, seeded, shape } from "./nook-pixels";
-import { arch, bridgeGate, cityBuilding, landmarks, liberty, makeCanvas, met, render, stone, streetlight, tree, waterTank } from "./nyc-art";
-import { buildGround, type Theme, toTex } from "./nyc-render";
+import { arch, type Art, bridgeGate, cityBuilding, landmarks, liberty, makeCanvas, met, render, stone, streetlight, tree, waterTank } from "./nyc-art";
+import { buildGround, type Theme, toTex, WATER_DROP } from "./nyc-render";
 
 /**
  * Manhattan, shrunk: the narrow top at Inwood, Central Park in the middle, the Lower East Side bulge, and the
@@ -30,22 +31,25 @@ const SPANS: [number, number][] = [
   ...Array<[number, number]>(2).fill([1, 8]), // SoHo and the Lower East Side
   [1, 6], [1, 5], [2, 4], [2, 4], // down to the Battery
 ];
-const PARK_ROWS = [12, 19];
-const inPark = (row: number, column: number) => row >= PARK_ROWS[0] && row <= PARK_ROWS[1] && (column === 3 || column === 4);
+/** Central Park takes up these rows, and the blocks from the third column to the fifth. */
+const PARK_ROWS = [9, 19];
+const PARK_COLUMNS = [2, 4];
+const besidePark = (column: number) => column >= PARK_COLUMNS[0] && column <= PARK_COLUMNS[1];
+const inPark = (row: number, column: number) => row >= PARK_ROWS[0] && row <= PARK_ROWS[1] && besidePark(column);
 const SQUARE = { column: 4, row: 31 };
 
 const hasAvenue = (avenue: number, row: number) =>
-  row >= 0 && row < ROWS && avenue >= SPANS[row][0] && avenue <= SPANS[row][1] + 1 && !(avenue === 4 && row >= PARK_ROWS[0] && row <= PARK_ROWS[1]);
+  row >= 0 && row < ROWS && avenue >= SPANS[row][0] && avenue <= SPANS[row][1] + 1 && !(avenue > PARK_COLUMNS[0] && avenue <= PARK_COLUMNS[1] && row >= PARK_ROWS[0] && row <= PARK_ROWS[1]);
 const hasStreet = (street: number, column: number) => {
   const near = [SPANS[street - 1], SPANS[street]].filter(Boolean);
   if (!near.some(([from, to]) => column >= from && column <= to)) return false;
-  return !(street > PARK_ROWS[0] && street <= PARK_ROWS[1] && (column === 3 || column === 4));
+  return !(street > PARK_ROWS[0] && street <= PARK_ROWS[1] && besidePark(column));
 };
 
 /** Broadway's center line. */
 const mid = (street: number) => STREETS[street] + ROAD / 2;
 const BROADWAY: [number, number][] = [
-  [470, mid(0)], [584, mid(9)], [584, mid(15)], [984, mid(20)], [1184, mid(23)], [1184, mid(26)],
+  [470, mid(0)], [584, mid(9)], [584, mid(15)], [784, mid(20)], [1184, mid(23)], [1184, mid(26)],
   [1384, mid(28)], [1384, mid(33)], [1284, mid(36)], [1100, mid(40)],
 ];
 const toBroadway = (x: number, y: number) => toLine(BROADWAY, x, y);
@@ -96,25 +100,50 @@ function backToLand(x: number, y: number): [number, number] {
 /* ---------- streets ---------- */
 
 const park: Rect = {
-  x: blockX(3),
+  x: blockX(PARK_COLUMNS[0]),
   y: blockY(PARK_ROWS[0]),
-  w: BLOCK_W * 2 + ROAD,
+  w: BLOCK_W * 3 + ROAD * 2,
   h: STREETS[PARK_ROWS[1] + 1] - blockY(PARK_ROWS[0]),
 };
 /** The Reservoir, the Lake and the Pond. */
 const ponds = [
-  { x: park.x + 268, y: park.y + 292, r: 56 },
-  { x: park.x + 268, y: park.y + 336, r: 52 },
-  { x: park.x + 110, y: park.y + 856, r: 34 },
-  { x: park.x + 98, y: park.y + 884, r: 26 },
-  { x: park.x + 292, y: park.y + 1110, r: 28 },
+  { x: park.x + 470, y: park.y + 236, r: 62 },
+  { x: park.x + 472, y: park.y + 312, r: 58 },
+  { x: park.x + 296, y: park.y + 1000, r: 52 },
+  { x: park.x + 288, y: park.y + 1070, r: 44 },
+  { x: park.x + 130, y: park.y + 640, r: 40 },
+  { x: park.x + 470, y: park.y + 1610, r: 38 },
 ];
-const MET = { x: park.x + 206, y: park.y + 620 };
+const MET = { x: park.x + 404, y: park.y + 660 };
+/** The Great Lawn: nothing but room to run around. */
+const LAWN = { x: park.x + 66, y: park.y + 870, w: 128, h: 290 };
+/** Rough gray blocks under a cap of snow. */
+const parkWall: Art = {
+  w: 24,
+  h: 9,
+  draw: (r) => {
+    r("#6f6a64", 0, 0, 24, 9);
+    for (const [x, y, w, tone] of [
+      [0, 2, 7, "#948d84"],
+      [8, 2, 9, "#867f77"],
+      [18, 2, 6, "#9c958b"],
+      [0, 5, 4, "#867f77"],
+      [5, 5, 8, "#9c958b"],
+      [14, 5, 9, "#8d867d"],
+    ] as const)
+      r(tone, x, y, w, 2);
+    r("#827b73", 0, 8, 24, 1);
+    r("#eef4fb", 0, 0, 24, 2);
+  },
+};
+/** By the south gate of the park, where 59th Street goes past. */
+const MEETUP = { x: park.x + 268, y: park.y + park.h - 116 };
 /** Plowed drives make the park worth cutting through. */
 const parkPaths: Rect[] = [
   { x: park.x + 34, y: park.y, w: 26, h: park.h },
-  { x: park.x + 168, y: park.y, w: 26, h: park.h },
-  ...[60, 440, 700, 960, 1190].map((y) => ({ x: park.x, y: park.y + y, w: park.w, h: 26 })),
+  { x: park.x + 200, y: park.y, w: 26, h: park.h },
+  { x: park.x + 368, y: park.y, w: 26, h: park.h },
+  ...[60, 440, 800, 1200, 1480, park.h - 106].map((y) => ({ x: park.x, y: park.y + y, w: park.w, h: 26 })),
 ];
 
 function buildRoads(): Rect[] {
@@ -248,7 +277,7 @@ function drawGround(ctx: Ctx, roads: Rect[], top: number, height: number) {
   // Central Park.
   r("#8b9099", park.x, park.y, park.w, park.h);
   r("#d8e4f3", park.x + 3, park.y + 3, park.w - 6, park.h - 6);
-  for (let i = 0; i < 3600; i += 1) r(random() > 0.5 ? "#eef4fb" : "#c3d2e8", park.x + 4 + Math.floor(random() * (park.w - 12)), park.y + 4 + Math.floor(random() * (park.h - 8)), 4, 1);
+  for (let i = 0; i < 7600; i += 1) r(random() > 0.5 ? "#eef4fb" : "#c3d2e8", park.x + 4 + Math.floor(random() * (park.w - 12)), park.y + 4 + Math.floor(random() * (park.h - 8)), 4, 1);
   for (const { x, y, w, h } of parkPaths) r("#9aa6bb", x, y, w, h);
   for (const { x, y, r: size } of ponds) disc(ctx, "#8fb4d2", x, y, size + 2);
   for (const { x, y, r: size } of ponds) disc(ctx, "#bfe0f5", x, y, size);
@@ -310,7 +339,7 @@ const STREET_NAMES = [
 
 export function buildNewYork(): World {
   const roads = buildRoads();
-  const ground = buildGround(WORLD_W, WORLD_H, (ctx, top, height) => drawGround(ctx, roads, top, height));
+  const ground = buildGround(WORLD_W, WORLD_H, (ctx, top, height) => drawGround(ctx, roads, top, height), ["#1c3154", "#27426d", "#33507f"]);
   const builder = createBuilder({
     seed: 1624,
     heights: { low: [72, 100], mid: [104, 168], high: [155, 240] },
@@ -319,7 +348,7 @@ export function buildNewYork(): World {
     roof: waterTank,
     toDiagonal: toBroadway,
   });
-  const { walls, cutouts, solids, buildings, random, box, row, tower, plant, planted, gantry } = builder;
+  const { rail, walls, cutouts, solids, buildings, random, box, row, tower, plant, planted, gantry } = builder;
   const found: Landmark[] = [];
   let screens: World["screens"] = null;
 
@@ -353,17 +382,65 @@ export function buildNewYork(): World {
 
   // Central Park, with the Met on its Fifth Avenue side.
   tower(met, MET.x, MET.y);
+  // A low stone wall all the way around, open where the drives and 59th Street's gate come through.
+  const stones = whole(toTex(render(parkWall)));
+  const opening = { from: MEETUP.x - 30, to: MEETUP.x + 82 };
+  const openings = (along: "x" | "y") => parkPaths.filter((path) => (along === "x" ? path.h === park.h : path.w === park.w)).map((path) => [path[along] - 7, path[along] + 33]);
+  const lay = (from: number, to: number, gaps: number[][], put: (at: number, length: number) => void) => {
+    let at = from;
+    for (const [open, close] of [...gaps.sort((a, b) => a[0] - b[0]), [to, to]]) {
+      // Short pieces, so the pattern repeats instead of stretching.
+      const count = Math.max(1, Math.round((open - at) / parkWall.w));
+      if (open - at > 4) for (let i = 0; i < count; i += 1) put(at + ((open - at) / count) * i, (open - at) / count);
+      at = close;
+    }
+  };
+  for (const y of [park.y + 5, park.y + park.h - 1]) {
+    const south = y > park.y + 100;
+    lay(park.x, park.x + park.w, south ? [...openings("x").filter(([a]) => a < opening.from - 40 || a > opening.to), [opening.from, opening.to]] : openings("x"), (x, length) => {
+      box(x, y, length, 4, 0, parkWall.h, stones, stones);
+      solids.push({ x, y: y - 4, w: length, h: 4 });
+    });
+  }
+  for (const x of [park.x + 1, park.x + park.w - 5]) lay(park.y + 5, park.y + park.h - 5, openings("y"), (y, length) => {
+      box(x, y + length, 4, length, 0, parkWall.h, stones, stones);
+      solids.push({ x, y, w: 4, h: length });
+    });
+  // Two staggered rows of trees just inside it hide the city.
+  for (const inset of [13, 25]) {
+    const ring: [number, number][] = [];
+    for (let x = park.x + inset + (inset % 2) * 6; x < park.x + park.w - inset; x += 15) ring.push([x, park.y + inset + 4], [x, park.y + park.h - inset]);
+    for (let y = park.y + inset + 18; y < park.y + park.h - inset - 10; y += 15) ring.push([park.x + inset, y], [park.x + park.w - inset, y]);
+    for (const [x, y] of ring) {
+      const clear = parkPaths.every((path) => x < path.x - 9 || x > path.x + path.w + 9 || y < path.y - 9 || y > path.y + path.h + 9);
+      const seen = y > park.y + park.h - 40 && x > opening.from - 14 && x < opening.to + 14;
+      const built = x > MET.x - 12 && y > MET.y - LOT - 12 && y < MET.y + 12;
+      if (clear && !seen && !built) plant(x + Math.round(random() * 8 - 4), y + Math.round(random() * 8 - 4));
+    }
+  }
   found.push({ name: "The Met", x: MET.x + met.w / 2, y: MET.y });
-  for (let i = 0; i < 760; i += 1) {
+  for (let i = 0; i < 1900; i += 1) {
     const x = park.x + 14 + Math.floor(random() * (park.w - 28));
     const y = park.y + 14 + Math.floor(random() * (park.h - 28));
     const clear = parkPaths.every((path) => x < path.x - 10 || x > path.x + path.w + 10 || y < path.y - 10 || y > path.y + path.h + 10);
+    // Nothing between the road and the handshake.
+    if (x > MEETUP.x - 50 && x < MEETUP.x + 105 && y > MEETUP.y - 50) continue;
+    if (within(LAWN, x, y)) continue;
     const dry = ponds.every((pond) => Math.hypot(x - pond.x, y - pond.y) > pond.r + 12);
     const open = x < MET.x - 12 || y < MET.y - LOT - 12 || y > MET.y + 22;
     if (clear && dry && open && planted.every((other) => Math.hypot(other.x - x, other.y - y) > 21)) plant(x, y);
   }
   for (const { x, y, r } of ponds) solids.push({ x: x - r * 0.75, y: y - r * 0.75, w: r * 1.5, h: r * 1.5 });
-  found.push({ name: "Central Park", x: park.x + 181, y: park.y + 973 });
+  const meetup = makeMeetup(MEETUP.x, MEETUP.y);
+  // The sign is planted in the snow, so walking around it shows its side and its plain back.
+  const [signX, signY] = [MEETUP.x - 13, MEETUP.y - 22];
+  walls.push(
+    { x1: signX, y1: signY, x2: signX + 78, y2: signY, z0: 0, z1: 54, light: 1, ...whole(meetup.banner) },
+    { x1: signX + 78, y1: signY - 1, x2: signX, y2: signY - 1, z0: 0, z1: 54, light: 0.8, ...whole(meetup.bannerBack) },
+  );
+  solids.push({ x: MEETUP.x - 12, y: MEETUP.y - 20, w: 82, h: 22 });
+  found.push({ name: "Knicks meet Mamdani", x: MEETUP.x + 26, y: MEETUP.y });
+  found.push({ name: "Central Park", x: park.x + 214, y: park.y + 1213 });
 
   // Trees along both rivers, and Inwood's woods at the top.
   for (let y = STREETS[0]; y < TIP; y += 56) {
@@ -406,18 +483,23 @@ export function buildNewYork(): World {
       { x1: x + 18, y1: BRIDGE_Y + ROAD + 1, x2: x, y2: BRIDGE_Y + ROAD + 1, z0: 0, z1: 48, light: 0.7, ...rock, u1: 18 },
     );
   }
+  for (const x of BRIDGE_TOWERS) box(x, south, 18, south - north, -WATER_DROP, 0, { ...rock, v1: 10 }, { ...rock, v1: 10 });
+  const bridgeGap = { x: 0, y: BRIDGE_Y - 8, w: WORLD_W, h: ROAD + 16 };
+  rail(OUTLINE.map(({ y, left }) => [left + 2, y]), []);
+  rail(OUTLINE.map(({ y, right }) => [right - 2, y]), [bridgeGap]);
+  rail([[WORLD_W, BROOKLYN.y + 1], [BROOKLYN.x + 1, BROOKLYN.y + 1], [BROOKLYN.x + 1, BROOKLYN.y + BROOKLYN.h - 1], [WORLD_W, BROOKLYN.y + BROOKLYN.h - 1]], [bridgeGap]);
   for (const y of [BRIDGE_Y - 4, BRIDGE_Y + ROAD + 6]) box(EAST_SHORE - 4, y, BROOKLYN.x - EAST_SHORE + 8, 3, 0, 5, low, low);
   found.push({ name: "Brooklyn Bridge", x: (EAST_SHORE + BROOKLYN.x) / 2, y: BRIDGE_Y + ROAD / 2 });
 
   // The Battery looks out at the Statue of Liberty.
   const tip = OUTLINE[OUTLINE.length - 1];
-  box(tip.left, HARBOR_Y - 2, tip.right - tip.left, 2, 0, 5, low, low);
+  rail([[tip.left + 2, HARBOR_Y - 2], [tip.right - 2, HARBOR_Y - 2]]);
   cutouts.push({ x: STATUE.x, y: STATUE.y, z: 0, tex: toTex(render(liberty)) });
   found.push({ name: "Statue of Liberty", x: STATUE.x + 40, y: TIP + 10 });
 
   // Signs for the long way home.
   gantry(AVENUES[6] + ROAD + 24, BRIDGE_Y + ROAD / 2, 36, ["BROOKLYN BRIDGE", "BROOKLYN"]);
-  gantry(BROOKLYN_AVENUES[1] + ROAD + 60, BRIDGE_Y + ROAD / 2, 36, ["HIGHWAY WEST", "SAN FRANCISCO"]);
+  gantry(BROOKLYN_AVENUES[1] + ROAD + 60, BRIDGE_Y + ROAD / 2, 36, ["HIGHWAY", "WEST"]);
 
   const lamp = toTex(render(streetlight));
   AVENUES.forEach((x, avenue) => {
@@ -438,6 +520,9 @@ export function buildNewYork(): World {
   const paved = [...roads, ...parkPaths];
   return {
     start: { x: AVENUES[5] + 35, y: STREETS[23] + 130, angle: 0 },
+    meetup,
+    park,
+    concert: { x: (EAST_SHORE + BROOKLYN.x) / 2, y: BRIDGE_Y - 64 },
     ground,
     mini: drawMini(),
     onMap: (x, y) => [x / MINI, y / MINI],
@@ -462,12 +547,14 @@ export function buildNewYork(): World {
     traffic: traffic.cars,
     place: traffic.place,
     grid,
-    walkers: makeWalkers(170, 8, true, (i, pick) => {
+    walkers: makeWalkers(214, 8, true, (i, pick) => {
+      // And some out for a stroll in the park.
+      if (i >= 170) return { from: park.x + 20 + pick() * (park.w - 184), y: park.y + [73, 453, 813, 1213, 1493][i % 5] + pick() * 8 - 4 };
       // Two out of three are in Midtown; the rest are scattered from Harlem to the Village.
       const at = i % 3 ? 20 + Math.floor(pick() * 8) : 9 + Math.floor(pick() * 26);
       const from = AVENUES[1 + Math.floor(pick() * 6)] + ROAD + 4;
       return { from, y: pick() > 0.5 ? STREETS[at] + ROAD + 4 : STREETS[at] - 4 };
-    }),
+    }).filter(({ from, to, y }) => Math.abs(y - MEETUP.y) > 70 || to < MEETUP.x - 30 || from > MEETUP.x + 90),
     theme: () => NIGHT,
     snow: () => 1,
   };

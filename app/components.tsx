@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { pixelDrop } from "./pixel-drop";
 import { DetailEntry, profile } from "./site-data";
 
 const homeNavItems = [
@@ -43,6 +44,8 @@ export function SiteShell({
   fullScreen?: boolean;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const photoRef = useRef<HTMLImageElement>(null);
   const [wordmarkTone, setWordmarkTone] = useState(wordmarkPaints[0]);
   const [activeHash, setActiveHash] = useState("");
 
@@ -55,6 +58,15 @@ export function SiteShell({
     window.addEventListener("hashchange", syncHash);
     return () => window.removeEventListener("hashchange", syncHash);
   }, []);
+
+  /** More Me is a pixel world, so the photo falls into it. */
+  const dropIn = (event: MouseEvent, href: string) => {
+    const plain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+    if (href !== "/more-me" || pathname === href || !plain || !photoRef.current) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    event.preventDefault();
+    pixelDrop(photoRef.current, () => router.push(href));
+  };
 
   const randomizeWordmarkTone = () => {
     const nextTone = wordmarkPaints[Math.floor(Math.random() * wordmarkPaints.length)];
@@ -72,10 +84,12 @@ export function SiteShell({
             onFocus={randomizeWordmarkTone}
           >
             <Image
+              ref={photoRef}
               src={profile.headshot}
               alt={`${profile.name} headshot`}
               width={44}
               height={44}
+              priority
               className="wordmarkPhoto"
             />
           </Link>
@@ -103,6 +117,7 @@ export function SiteShell({
                 <Link
                   href={item.href}
                   key={item.href}
+                  onClick={(event) => dropIn(event, item.href)}
                   className={`navPaintLink ${item.tone} ${
                     "hash" in item
                       ? pathname === "/" && ((item.hash === "" && activeHash === "") || item.hash === activeHash)

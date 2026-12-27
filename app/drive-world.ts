@@ -1,3 +1,4 @@
+import type { Meetup } from "./knicks";
 import { type Ctx, rect, type Rect, seeded } from "./nook-pixels";
 import { type Art, drawPerson, makeCanvas, render } from "./nyc-art";
 import type { TrafficId } from "./nyc-cars";
@@ -35,6 +36,18 @@ export type World = {
   buildings: Rect[];
   cables: { points: Point[]; color: number }[];
   isRoad: (x: number, y: number) => boolean;
+  /** Get out and walk here. */
+  park?: Rect;
+  /** Where a barge can pull up for a concert. */
+  concert?: { x: number; y: number };
+  /** People to drive up to; the radio makes way for them. */
+  meetup?: Meetup;
+  /** A city on the horizon, seen once you are `from` away. */
+  skyline?: { tex: Tex; x: number; y: number; from: number; near?: number };
+  /** Halfway through a tunnel that carries on in another place: cross it and the car is there. */
+  seam?: { x: number; y: number; angle: number; to: PlaceId };
+  /** Whether the local station is still out of reach here. */
+  crackle?: (x: number, y: number) => boolean;
   /** Name of the street at a spot. At a corner it goes by the way the car is pointing. */
   street: (x: number, y: number, angle: number) => string | null;
   /** How far a point has to move to be back where cars can go. */
@@ -187,6 +200,17 @@ const signArt = (lines: string[]): Art => {
   };
 };
 
+const railing: Art = {
+  w: 30,
+  h: 7,
+  draw: (r) => {
+    r("#39424f", 0, 0, 30, 1);
+    r("#8f9bab", 0, 1, 30, 1);
+    r("#39424f", 0, 4, 30, 1);
+    for (let x = 0; x < 30; x += 10) r("#39424f", x, 0, 2, 7);
+  },
+};
+
 /* ---------- buildings ---------- */
 
 export type Skin = { tex: Tex; u0: number; u1: number; v0: number; v1: number };
@@ -212,6 +236,21 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
   const random = seeded(seed);
 
   /** Four walls around a footprint whose south edge is `front`. */
+  const railSkin = whole(toTex(render(railing)));
+  /** A railing along the water, open wherever a gap (a bridge) comes through. */
+  const rail = (points: [number, number][], gaps: Rect[] = []) => {
+    for (let i = 1; i < points.length; i += 1) {
+      const [[ax, ay], [bx, by]] = [points[i - 1], points[i]];
+      const length = Math.hypot(bx - ax, by - ay);
+      const count = Math.max(1, Math.ceil(length / 30));
+      for (let k = 0; k < count; k += 1) {
+        const [x1, y1, x2, y2] = [ax + ((bx - ax) * k) / count, ay + ((by - ay) * k) / count, ax + ((bx - ax) * (k + 1)) / count, ay + ((by - ay) * (k + 1)) / count];
+        if (gaps.some((gap) => within(gap, (x1 + x2) / 2, (y1 + y2) / 2))) continue;
+        const skin = { ...railSkin, u1: length / count, z0: 0, z1: railing.h, light: 1 };
+        walls.push({ x1, y1, x2, y2, ...skin }, { x1: x2, y1: y2, x2: x1, y2: y1, ...skin });
+      }
+    }
+  };
   const box = (x: number, front: number, w: number, d: number, z0: number, z1: number, face: Skin, side: Skin) => {
     const back = front - d;
     walls.push(
@@ -337,7 +376,7 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
     box(x + 0.5, y + half + 2, 2, half * 2 + 4, 36 + tall, 38 + tall, steel, steel);
   };
 
-  return { walls, cutouts, solids, buildings, random, box, row, tower, plant, planted, gantry };
+  return { walls, cutouts, solids, buildings, random, box, rail, row, tower, plant, planted, gantry };
 }
 export type Builder = ReturnType<typeof createBuilder>;
 

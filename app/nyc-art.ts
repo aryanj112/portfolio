@@ -599,8 +599,8 @@ const cloisters: Art = {
  */
 export const landmarks: { name: string; art: Art; column: number; row: number; x: number; live?: boolean; rise?: number }[] = [
   { name: "The Cloisters", art: cloisters, column: 0, row: 2, x: 10 },
-  { name: "Apollo Theater", art: apollo, column: 3, row: 10, x: 46 },
-  { name: "Natural History Museum", art: museum(136, 60, "#4b8166", null, 3), column: 2, row: 13, x: 8 },
+  { name: "Apollo Theater", art: apollo, column: 3, row: 8, x: 46 },
+  { name: "Natural History Museum", art: museum(136, 60, "#4b8166", null, 3), column: 1, row: 14, x: 8 },
   { name: "Guggenheim", art: guggenheim, column: 5, row: 14, x: 12 },
   { name: "Central Park Tower", art: centralParkTower, column: 4, row: 20, x: 58 },
   { name: "Rockefeller Center", art: taller(rockefeller, 10, 52, 2), column: 4, row: 22, x: 12 },
@@ -661,11 +661,11 @@ export const stone: Art = {
 /* ---------- the two who show up for AC/DC ---------- */
 
 /** Comet: a racer in red and gold armor with swept wings and two huge boosters, seen from behind. */
-export const comet = (beat: number): Art => ({
+const RED_AND_GOLD = ["#a8182a", "#d92b36", "#5c0f1c", "#f2b632"];
+export const comet = (beat: number, [armor, light, dark, trim] = RED_AND_GOLD): Art => ({
   w: 56,
   h: 46,
   draw: (r, ctx) => {
-    const [armor, light, dark, trim] = ["#a8182a", "#d92b36", "#5c0f1c", "#f2b632"];
     // Swept wings with glowing edges.
     for (const side of [-1, 1]) {
       const at = (x: number) => 28 + x * side;

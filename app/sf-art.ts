@@ -1,5 +1,5 @@
-import { disc, seeded, shape } from "./nook-pixels";
-import { type Art, columns, type Paint, windows } from "./nyc-art";
+import { disc, rect, seeded, shape } from "./nook-pixels";
+import { type Art, columns, makeCanvas, type Paint, render, windows } from "./nyc-art";
 
 /** Drawings for San Francisco and the road there. */
 const GLASS = "#33435c";
@@ -487,6 +487,18 @@ export const mesa: Art = {
     for (let i = 0; i < 40; i += 1) r("rgba(80,30,16,0.35)", 44 + Math.floor(random() * 96), 14 + Math.floor(random() * 40), 1, 8 + Math.floor(random() * 16));
   },
 };
+export const sailboat: Art = {
+  w: 34,
+  h: 46,
+  draw: (r, ctx) => {
+    r("#6b4a30", 16, 2, 2, 36);
+    shape(ctx, "#fff6e6", 0, 0, [[18, 3], [32, 34], [18, 34]]);
+    shape(ctx, "#f0d9bd", 0, 0, [[15, 8], [15, 34], [4, 34]]);
+    shape(ctx, "#f4efe6", 0, 0, [[1, 37], [33, 37], [28, 45], [6, 45]]);
+    r("#c8323c", 3, 39, 28, 2);
+  },
+};
+
 export const hill: Art = {
   w: 220,
   h: 64,
@@ -504,3 +516,40 @@ export const flowers: Art = {
     for (const [color, x, y] of [["#e86a9a", 2, 3], ["#fbf6e8", 6, 2], ["#e86a9a", 10, 3], ["#c65ab8", 13, 5], ["#e86a9a", 5, 6]] as const) r(color, x, y, 2, 2);
   },
 };
+
+/** The whole skyline in one picture, for seeing it from the highway. */
+export function farSanFrancisco() {
+  const canvas = makeCanvas(760, 290);
+  const ctx = canvas.getContext("2d")!;
+  const random = seeded(1776);
+  const put = (art: Art, x: number) => ctx.drawImage(render(art), x, 284 - art.h);
+  // The Golden Gate, off to the right.
+  for (const x of [560, 700]) {
+    for (const leg of [0, 9]) rect(ctx, "#d1492e", x + leg, 110, 5, 174);
+    for (const y of [114, 150, 186, 222]) rect(ctx, "#d1492e", x, y, 14, 5);
+  }
+  rect(ctx, "#d1492e", 500, 236, 260, 5);
+  for (let x = 500; x < 760; x += 1) {
+    const t = (x - 567) / 140;
+    const y = t < 0 ? 112 - t * 250 : t > 1 ? 112 + (t - 1) * 250 : 226 - (2 * t - 1) ** 2 * 114;
+    if (y > 236) continue;
+    rect(ctx, "#d1492e", x, Math.round(y), 1, 3);
+    if (x % 9 === 0) rect(ctx, "#d1492e", x, Math.round(y), 1, 236 - Math.round(y));
+  }
+  put(sutro, 14);
+  // Downtown, tallest in the middle.
+  for (let i = 0; i < 46; i += 1) {
+    const x = 70 + Math.floor(random() * 400);
+    const w = 22 + Math.floor(random() * 18);
+    const h = Math.round(50 + (1 - Math.abs(x - 270) / 210) * (60 + random() * 80));
+    rect(ctx, ["#8f96ad", "#a7a2ae", "#7b86a4", "#b8a7a6", "#97a9bd"][i % 5], x, 284 - h, w, h);
+    rect(ctx, "rgba(30,34,60,0.25)", x + w - 5, 284 - h, 5, h);
+    for (let y = 290 - h; y < 276; y += 9) for (let wx = x + 4; wx < x + w - 6; wx += 7) if (random() > 0.45) rect(ctx, "#ffe2a0", wx, y, 3, 4);
+  }
+  put(salesforce, 262);
+  put(transamerica, 344);
+  put(coit, 430);
+  rect(ctx, "#5c7f45", 418, 276, 58, 8);
+  rect(ctx, "#6b7f94", 0, 282, 760, 8);
+  return canvas;
+}

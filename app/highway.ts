@@ -4,7 +4,8 @@ import { cityBuilding, makeCanvas, render, tree } from "./nyc-art";
 import type { TrafficId } from "./nyc-cars";
 import { buildGround, type Theme, toTex } from "./nyc-render";
 import { BROOKLYN_GATE, NIGHT } from "./nyc-world";
-import { barn, cactus, cypress, hill, mesa, palm, redwood, windmill } from "./sf-art";
+import { barn, cactus, cypress, farSanFrancisco, hill, mesa, palm, redwood, windmill } from "./sf-art";
+import { buildTunnel, TUNNEL, tunnelHalf } from "./golden-tunnel";
 import { GOLDEN_HOUR } from "./sf-world";
 
 /** The whole country in under a minute: snow, farmland, desert, then California. It runs left to right on the inside. */
@@ -12,6 +13,9 @@ const LENGTH = 8600;
 const WIDTH = 600;
 const HALF = 50;
 const SHOULDER = 150;
+/** The tunnel to the Golden Gate starts here, and carries on in San Francisco from the seam. */
+const PORTAL = LENGTH - 380;
+const SEAM = PORTAL - TUNNEL.from;
 const SECTIONS = [0, 2100, 4300, 6500];
 
 /** Where the middle of the road is. Straight at both ends, so the cities line up with it. */
@@ -46,7 +50,7 @@ function drawGround(ctx: Ctx) {
     for (const side of [-1, 1]) {
       rect(ctx, "#e6bf52", x, y + side * 2 - 0.5, 2, 1);
       rect(ctx, "#e8e4da", x, y + side * 45, 2, 1);
-      if (x % 36 < 16) rect(ctx, "#e8e4da", x, y + side * 24, 2, 2);
+      if (x % 36 < 16 || x > PORTAL - 60) rect(ctx, "#e8e4da", x, y + side * 24, 2, 2);
     }
   }
 }
@@ -91,7 +95,7 @@ function makeTraffic(): Traffic[] {
     // Trucks keep right.
     const line = id === "semi" ? 1 : i % 4 < 2 ? 0 : 1;
     return {
-      id, across: true, line, from: 0, to: LENGTH,
+      id, across: true, line, from: 0, to: PORTAL + 250,
       at: 420 + ((i + random() * 0.6) * (LENGTH - 500)) / 34,
       heading: i % 2 ? (1 as const) : (-1 as const),
       speed: 90,
@@ -114,7 +118,7 @@ export function buildHighway(): World {
   const tex = { barn, windmill, cactus, mesa, palm, redwood, cypress, hill };
   const art = Object.fromEntries(Object.entries(tex).map(([name, drawing]) => [name, toTex(render(drawing))])) as Record<keyof typeof tex, ReturnType<typeof toTex>>;
   const pick = <T,>(options: T[]) => options[Math.floor(random() * options.length)];
-  for (let x = 40; x < LENGTH - 60; x += 19) {
+  for (let x = 40; x < PORTAL - 20; x += 19) {
     const section = SECTIONS.filter((from) => x + (random() - 0.5) * 300 >= from).length - 1;
     const side = random() > 0.5 ? 1 : -1;
     const y = center(x) + side * (72 + random() * 130);
@@ -134,11 +138,13 @@ export function buildHighway(): World {
     else cutouts.push({ x, y: center(x) + side * (270 + random() * 90), z: 0, tex: art.hill });
   }
   const sign = (x: number, lines: string[], from: "west" | "east" = "west") => gantry(x, center(x), HALF + 6, lines, from);
-  sign(620, ["INTERSTATE 80 WEST", "SAN FRANCISCO 2906"]);
+  sign(620, ["INTERSTATE 80", "WEST"]);
   sign(2300, ["CHICAGO", "NEBRASKA"]);
   sign(4450, ["SALT LAKE CITY", "NEVADA"]);
   sign(6650, ["WELCOME TO", "CALIFORNIA"]);
-  sign(8080, ["BAY BRIDGE", "SAN FRANCISCO"]);
+  sign(7960, ["GOLDEN GATE", "BRIDGE"]);
+  buildTunnel(walls, (along, across) => [SEAM + along, 300 + across], "from");
+  solids.push({ x: PORTAL, y: 40, w: 14, h: 300 - tunnelHalf(TUNNEL.from) - 40 }, { x: PORTAL, y: 300 + tunnelHalf(TUNNEL.from), w: 14, h: 210 });
   sign(7700, ["INTERSTATE 80 EAST", "NEW YORK 2906"], "east");
   sign(900, ["BROOKLYN BRIDGE", "NEW YORK"], "east");
 
@@ -153,17 +159,20 @@ export function buildHighway(): World {
     walls,
     cutouts,
     screens: null,
+    skyline: { tex: toTex(farSanFrancisco()), x: LENGTH + 520, y: 300, from: 3600 },
     solids,
     buildings,
     cables: [],
     isRoad: (x, y) => Math.abs(y - center(x)) < HALF,
-    street: (_, __, angle) => (Math.sin(angle) >= 0 ? "Interstate 80 West" : "Interstate 80 East"),
+    street: (x, _, angle) => (x > PORTAL ? "Tunnel" : Math.sin(angle) >= 0 ? "Interstate 80 West" : "Interstate 80 East"),
+    seam: { x: SEAM, y: 300, angle: Math.PI / 2, to: "sf" },
+    crackle: (x) => x > PORTAL,
     contain: (x, y) => [
-      Math.max(8, Math.min(LENGTH - 8, x)) - x,
-      Math.max(center(x) - SHOULDER, Math.min(center(x) + SHOULDER, y)) - y,
+      Math.max(8, Math.min(SEAM + 60, x)) - x,
+      Math.max(center(x) - (x > PORTAL + 10 ? HALF - 6 : SHOULDER), Math.min(center(x) + (x > PORTAL + 10 ? HALF - 6 : SHOULDER), y)) - y,
     ],
     landmarks: [],
-    exits: [exit(LENGTH - 150, "sf", { x: 3000, y: 1645, angle: -Math.PI / 2 }), exit(0, "ny", BROOKLYN_GATE)],
+    exits: [exit(0, "ny", BROOKLYN_GATE)],
     traffic: makeTraffic(),
     place: (car) => {
       car.x = car.at;

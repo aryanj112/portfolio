@@ -1,46 +1,65 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { adeleSongs, bieberSongs } from "./artist-songs";
 import { indianSongs } from "./indian-songs";
 import type { MusicAudio } from "./music-audio";
 import { radioSongs, sfRadioSongs, type Song, spotifyUrl } from "./music-songs";
 
-type StationId = "ny" | "sf" | "india";
-const STATIONS: Record<StationId, { name: string; songs: Song[] }> = {
-  ny: { name: "NY Radio", songs: radioSongs },
-  sf: { name: "SF Radio", songs: sfRadioSongs },
-  india: { name: "Indian Radio", songs: indianSongs },
+export type StationId = "ny" | "sf" | "india" | "bieber" | "adele";
+const STATIONS: Record<StationId, { name: string; list: string; songs: Song[] }> = {
+  ny: { name: "NY Radio", list: "New York", songs: radioSongs },
+  sf: { name: "SF Radio", list: "San Francisco", songs: sfRadioSongs },
+  india: { name: "Indian Radio", list: "Indian", songs: indianSongs },
+  bieber: { name: "Bieber Radio", list: "Justin Bieber", songs: bieberSongs },
+  adele: { name: "Adele Radio", list: "Adele", songs: adeleSongs },
 };
-const DIAL: StationId[] = ["ny", "india", "sf"];
+/** Every station starts somewhere different each drive. */
+const anySong = (id: StationId) => Math.floor(Math.random() * STATIONS[id].songs.length);
+const DIAL: StationId[] = ["ny", "india", "bieber", "adele", "sf"];
+
+/** What might be on when he gets in. San Francisco is out of range until he drives there. */
+const STARTERS = DIAL.filter((id) => id !== "sf");
 
 const BACK = "M4 0h1v7H4V6H3V5H2V4H1V3h1V2h1V1h1z";
 const NEXT = "M2 0h1v1h1v1h1v1h1v1H5v1H4v1H3v1H2z";
 const POWER =
   "M4 0h1v5H4zM2 1h1v1H2zM6 1h1v1H6zM1 2h1v1H1zM7 2h1v1H7zM0 3h1v3H0zM8 3h1v3H8zM1 6h1v1H1zM7 6h1v1H7zM2 7h5v1H2z";
 
-/** Car radio. Each city's station is only clear in its own city; the Indian one comes in everywhere. */
+/** Car radio. Each city's station is only clear in its own city; the others come in everywhere. */
 export function DriveRadio({
   audio,
   place,
+  ipod,
+  paused,
+  crackle,
   onSong,
 }: {
   audio: MusicAudio;
   place: "ny" | "road" | "sf";
-  onSong: (song: Song | null) => void;
+  /** Out of the car it is an iPod: the stations are playlists, and there is no signal to lose. */
+  ipod: boolean;
+  /** Something else is playing, so keep quiet for now. */
+  paused: boolean;
+  /** Between two cities, with a bad signal. */
+  crackle: boolean;
+  /** What is on, and which station it is from. */
+  onSong: (song: Song | null, station: StationId) => void;
 }) {
-  const [on, setOn] = useState(true);
-  const [spots, setSpots] = useState({ ny: 0, sf: 0, india: 0 });
+  const [power, setOn] = useState(true);
+  const on = power && !paused;
+  const [spots, setSpots] = useState(() => ({ ny: anySong("ny"), sf: anySong("sf"), india: anySong("india"), bieber: anySong("bieber"), adele: anySong("adele") }));
   /** Songs in a row that never got going. */
   const failures = useRef(0);
   const local = place === "sf" ? "sf" : "ny";
-  const [station, setStation] = useState<StationId>(local);
-  // Driving into a city picks up its station, unless the Indian one is on.
+  const [station, setStation] = useState<StationId>(() => STARTERS[Math.floor(Math.random() * STARTERS.length)]);
+  // San Francisco always greets you with its own station. New York only takes over from San Francisco's.
   const [lastLocal, setLastLocal] = useState(local);
   if (local !== lastLocal) {
     setLastLocal(local);
-    if (station !== "india") setStation(local);
+    if (local === "sf" || station === "sf") setStation(local);
   }
-  const fuzzy = station !== "india" && station !== local;
+  const fuzzy = !ipod && (crackle || ((station === "ny" || station === "sf") && station !== local));
   const { name, songs } = STATIONS[station];
   const song = songs[spots[station]];
 
@@ -51,11 +70,12 @@ export function DriveRadio({
     setOn(true);
     skip(step);
   };
-  const switchStation = () => {
+  const pick = (id: StationId) => {
     failures.current = 0;
     setOn(true);
-    setStation((now) => DIAL[(DIAL.indexOf(now) + 1) % DIAL.length]);
+    setStation(id);
   };
+  const switchStation = () => pick(DIAL[(DIAL.indexOf(station) + 1) % DIAL.length]);
   const toggle = () => {
     failures.current = 0;
     setOn((now) => !now);
@@ -67,7 +87,7 @@ export function DriveRadio({
   });
 
   useEffect(() => {
-    latest.current.onSong(on ? song : null);
+    latest.current.onSong(on ? song : null, station);
     if (!on) return;
     const started = performance.now();
     let ended = false;
@@ -81,7 +101,7 @@ export function DriveRadio({
       else setOn(false);
     });
     return () => audio.stop();
-  }, [audio, on, song]);
+  }, [audio, on, song, station]);
 
   useEffect(() => {
     audio.setStatic(on && fuzzy);
@@ -100,28 +120,68 @@ export function DriveRadio({
     return () => window.removeEventListener("keydown", press);
   }, []);
 
+  const link = (
+    <a href={spotifyUrl(song)} target="_blank" rel="noreferrer" title={song.title} aria-label={`${song.title} by ${song.artist}, opens on Spotify`}>
+      {song.title}
+    </a>
+  );
+  if (ipod) {
+    return (
+      <div className="nycPod" role="group" aria-label="iPod">
+        <div className="nycPodScreen">
+          <p className="nycPodBar">Playlists</p>
+          <ul>
+            {DIAL.map((id) => (
+              <li key={id}>
+                <button type="button" aria-pressed={id === station} onPointerDown={(event) => event.preventDefault()} onClick={() => pick(id)}>
+                  {STATIONS[id].list}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="nycPodSong" role="status">
+            {on ? link : "Paused"}
+            <span>{on ? song.artist : "\u00a0"}</span>
+          </p>
+        </div>
+        <div className="nycPodWheel">
+          <button type="button" aria-label="Next playlist" title="Next playlist (E)" onClick={switchStation}>
+            MENU
+          </button>
+          <button type="button" aria-label="Previous song" title="Previous (G)" onClick={() => tune(-1)}>
+            <svg viewBox="0 0 7 7" shapeRendering="crispEdges" aria-hidden="true">
+              <path d={BACK} />
+            </svg>
+          </button>
+          <button type="button" aria-label="Play" aria-pressed={power} title="Play or pause (R)" onClick={toggle} />
+          <button type="button" aria-label="Next song" title="Next (F)" onClick={() => tune(1)}>
+            <svg viewBox="0 0 7 7" shapeRendering="crispEdges" aria-hidden="true">
+              <path d={NEXT} />
+            </svg>
+          </button>
+          <span aria-hidden="true">
+            <svg viewBox="0 0 9 7" shapeRendering="crispEdges">
+              <path d="M0 0h1v1h1v1h1v1h1v1H3v1H2v1H1v1H0zM5 0h1v7H5zM7 0h1v7H7z" />
+            </svg>
+          </span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="nycRadio" data-static={on && fuzzy} role="group" aria-label="Car radio">
+      <button type="button" className="nycStation" aria-label={`${name}, switch station`} title="Switch station (E)" onClick={switchStation}>
+        {name}
+      </button>
       <p className="nycRadioTitle" role="status">
         {on ? (
-          <a
-            href={spotifyUrl(song)}
-            target="_blank"
-            rel="noreferrer"
-            title={song.title}
-            aria-label={`${song.title} by ${song.artist}, opens on Spotify`}
-          >
-            {song.title}
-          </a>
+          link
         ) : (
-          "Radio off"
+          paused && power ? "Radio paused" : "Radio off"
         )}
       </p>
       <p className="nycRadioInfo">
         {on && <span title={song.artist}>{fuzzy ? "*static*" : song.artist}</span>}
-        <button type="button" aria-label={`${name}, switch station`} title="Switch station (E)" onClick={switchStation}>
-          {name}
-        </button>
       </p>
       <div>
         <button type="button" className="pixelButton" aria-label="Previous song" title="Previous (G)" onClick={() => tune(-1)}>
@@ -133,7 +193,7 @@ export function DriveRadio({
           type="button"
           className="pixelButton nycRadioPower"
           aria-label="Radio power"
-          aria-pressed={on}
+          aria-pressed={power}
           title="Power (R)"
           onClick={toggle}
         >

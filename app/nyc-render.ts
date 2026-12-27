@@ -26,15 +26,39 @@ export function toTex(canvas: HTMLCanvasElement): Tex {
  * The ground is huge, so up close it is stored as one byte per pixel into a list of colors, with two smaller
  * full-color copies for the distance so far-away street markings don't sparkle.
  */
-export type Ground = { w: number; h: number; cells: Uint8Array; colors: Uint32Array; far: Tex[] };
+export type Ground = { w: number; h: number; cells: Uint8Array; colors: Uint32Array; far: Tex[]; water: Uint8Array; stretch?: Stretch };
+/** A piece of road that goes on for `length` more by repeating the `loop` rows below `from`. */
+export type Stretch = { from: number; length: number; loop: number };
+/** The row of the drawing that a spot on a stretched ground shows. */
+export function rowOf(stretch: Stretch | undefined, y: number) {
+  if (!stretch || y >= stretch.from) return y;
+  const into = y - stretch.from + stretch.length;
+  return into < 0 ? stretch.from + into : stretch.from + (into % stretch.loop);
+}
+/** How far the water lies below the streets. */
+export const WATER_DROP = 10;
 /** Colors past this one are the same colors with a tire track over them. */
 export const TRACK = 128;
 const STRIP = 1000;
 
-export function buildGround(w: number, h: number, paint: (ctx: CanvasRenderingContext2D, top: number, height: number) => void): Ground {
+/** The most similar color in the list, and how far off it is. */
+function closest(colors: Uint32Array, count: number, pixel: number): [number, number] {
+  let [best, gap] = [0, Infinity];
+  for (let i = 0; i < count; i += 1) {
+    const off = Math.abs((colors[i] & 255) - (pixel & 255)) + Math.abs(((colors[i] >> 8) & 255) - ((pixel >> 8) & 255)) + Math.abs(((colors[i] >> 16) & 255) - ((pixel >> 16) & 255));
+    if (off < gap) [best, gap] = [i, off];
+  }
+  return [best, gap];
+}
+
+export function buildGround(w: number, h: number, paint: (ctx: CanvasRenderingContext2D, top: number, height: number) => void, waterColors: string[] = []): Ground {
+  const water = new Uint8Array(256);
+  // Canvas pixels are stored back to front: alpha, blue, green, red.
+  const wet = new Set(waterColors.map((hex) => (0xff000000 | (parseInt(hex.slice(5), 16) << 16) | (parseInt(hex.slice(3, 5), 16) << 8) | parseInt(hex.slice(1, 3), 16)) >>> 0));
   const cells = new Uint8Array(w * h);
   const colors = new Uint32Array(256);
   const known = new Map<number, number>();
+  let used = 0;
   const far = [2, 4].map((step) => ({ w: w / step, h: h / step, data: new Uint32Array((w / step) * (h / step)) }));
   const strip = makeCanvas(w, STRIP);
   const ctx = strip.getContext("2d", { willReadFrequently: true })!;
@@ -55,9 +79,19 @@ export function buildGround(w: number, h: number, paint: (ctx: CanvasRenderingCo
         last = pixel;
         let entry = known.get(pixel);
         if (entry === undefined) {
-          entry = Math.min(TRACK - 1, known.size);
+          // Soft edges make lots of in-between colors. Once the list fills up, those share the closest one there is.
+          const [near, gap] = used > 56 && !wet.has(pixel) ? closest(colors, used, pixel) : [0, Infinity];
+          if (gap < (used < TRACK - 1 ? 40 : Infinity)) {
+            known.set(pixel, near);
+            cells[at] = near;
+            index = near;
+            continue;
+          }
+          entry = used;
+          used += 1;
           known.set(pixel, entry);
           colors[entry] = pixel;
+          if (wet.has(pixel)) water[entry] = 1;
           // Never darker than wet asphalt.
           colors[entry + TRACK] = (pixel & 255) > 60 ? (0xff000000 | (((pixel >> 1) & 0x7f7f7f) + 0x1c1610)) >>> 0 : pixel;
         }
@@ -71,7 +105,7 @@ export function buildGround(w: number, h: number, paint: (ctx: CanvasRenderingCo
       level.data.set(new Uint32Array(smallCtx.getImageData(0, 0, level.w, rows).data.buffer), Math.round((top * level.w) / w) * level.w);
     }
   }
-  return { w, h, cells, colors, far };
+  return { w, h, cells, colors, far, water };
 }
 
 const haze = (z: number) => Math.min(0.92, Math.max(0, (z - 170) / 900));
@@ -146,10 +180,33 @@ export class Renderer {
     }
   }
 
-  ground({ w: gw, h: gh, cells, colors, far }: Ground, beam: Beam) {
+  /** Something huge and very far off, standing on the horizon behind everything else. `haze` is how faded it is. */
+  backdrop(tex: Tex, x: number, y: number, haze: number) {
+    const { cam, w, color } = this;
+    const [cx, cz] = this.toCamera(x, y);
+    if (cz < 50) return;
+    const size = cam.focal / cz;
+    const [across, tall] = [tex.w * size, tex.h * size];
+    const left = w / 2 + cx * size - across / 2;
+    const bottom = Math.ceil(cam.horizon) + 1;
+    const [red, green, blue] = this.theme.haze;
+    const mix = (from: number, to: number) => Math.round(from + (to - from) * haze);
+    for (let py = Math.max(0, Math.ceil(bottom - tall)); py < bottom; py += 1) {
+      const row = Math.min(tex.h - 1, Math.floor((py - bottom + tall) / size)) * tex.w;
+      for (let px = Math.max(0, Math.ceil(left)); px < Math.min(w, left + across); px += 1) {
+        const pixel = tex.data[row + Math.min(tex.w - 1, Math.floor((px - left) / size))];
+        if (pixel >>> 24 < 128) continue;
+        color[py * w + px] = pack([mix(pixel & 255, red), mix((pixel >> 8) & 255, green), mix((pixel >> 16) & 255, blue)]);
+      }
+    }
+  }
+
+  ground({ w: gw, h: gh, cells, colors, far, water, stretch }: Ground, beam: Beam) {
     const { w, h, color, depth, cam, sin, cos } = this;
     const beamSin = Math.sin(beam.angle);
     const beamCos = Math.cos(beam.angle);
+    const deeper = (cam.z + WATER_DROP) / cam.z;
+    const cellAt = (x: number, y: number) => cells[Math.max(0, Math.min(gh - 1, Math.floor(rowOf(stretch, y)))) * gw + Math.max(0, Math.min(gw - 1, Math.floor(x)))];
     for (let y = Math.max(0, Math.floor(cam.horizon) + 1); y < h; y += 1) {
       const z = (cam.z * cam.focal) / (y + 0.5 - cam.horizon);
       const fog = haze(z);
@@ -164,11 +221,28 @@ export class Renderer {
       let side = (0.5 - w / 2) * step;
       for (let x = 0, at = y * w; x < w; x += 1, at += 1, side += step) {
         if (depth[at] <= z) continue;
-        const wx = cam.x + sin * z + cos * side;
-        const wy = cam.y - cos * z + sin * side;
+        let wx = cam.x + sin * z + cos * side;
+        let wy = cam.y - cos * z + sin * side;
+        if (water[cellAt(wx, wy)]) {
+          // Water is lower down, so look past the street level to where it really is.
+          const [edgeX, edgeY] = [wx, wy];
+          const [goX, goY] = [((sin * z + cos * side) * (deeper - 1)) / 5, ((sin * side - cos * z) * (deeper - 1)) / 5];
+          let bank = false;
+          for (let i = 0; i < 5 && !bank; i += 1) {
+            wx += goX;
+            wy += goY;
+            bank = !water[cellAt(wx, wy)];
+          }
+          if (bank) {
+            // The far bank gets in the way first: a stone seawall.
+            color[at] = tint((Math.floor(edgeX / 9) + Math.floor(edgeY / 9)) % 2 ? 0xff6f6964 : 0xff7d7670, keep, r, g, b);
+            depth[at] = z;
+            continue;
+          }
+        }
         // Past the edge the last bit of ground repeats, so roads and rivers run on out of sight.
         const tx = Math.max(0, Math.min(tw - 1, Math.floor(wx / size)));
-        const ty = Math.max(0, Math.min(th - 1, Math.floor(wy / size)));
+        const ty = Math.max(0, Math.min(th - 1, Math.floor(rowOf(stretch, wy) / size)));
         const pixel = data ? data[ty * tw + tx] : colors[cells[ty * tw + tx]];
         let bright = keep;
         if (z < 260) {

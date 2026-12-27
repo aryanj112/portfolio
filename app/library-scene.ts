@@ -242,6 +242,16 @@ LEGS.climbB = LEGS.climbA.map((row) => [...row].reverse().join(""));
 
 const SPRITE_H = FRONT.length + LEGS.stand.length;
 
+/** Him from behind, for walking around town: standing still, then each foot forward. */
+export function walkingAway(step: 0 | 1 | 2) {
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [16, SPRITE_H + 1];
+  const ctx = canvas.getContext("2d")!;
+  sprite(ctx, PALETTE, step === 0 ? LEGS.stand : step === 1 ? LEGS.climbA : LEGS.climbB, 0, FRONT.length + 1);
+  sprite(ctx, PALETTE, BACK, 0, step ? 0 : 1);
+  return canvas;
+}
+
 function drawPainting(ctx: Ctx) {
   // The Palace of Fine Arts, over the mantel.
   rect(ctx, "#5a2a12", 91, 12, 58, 31);
@@ -489,6 +499,7 @@ export class LibraryScene {
   private flying: number | null = null;
   /** Dropping out of the sky after a drive. */
   private dropping = false;
+  private quiet = false;
   /** When he last hit the ground hard, for the stars and the puff. */
   private crashed = -Infinity;
   /** Called when he lands after a drive. */
@@ -739,8 +750,9 @@ export class LibraryScene {
     ];
   }
 
-  /** Back in the driveway. */
-  getOut() {
+  /** Back in the driveway. `quiet` skips what he says when he lands. */
+  getOut(quiet = false) {
+    this.quiet = quiet;
     this.dropEverything();
     this.steps = [];
     this.panned = null;
@@ -1085,7 +1097,7 @@ export class LibraryScene {
       this.fallSpeed = null;
       if (this.dropping || this.flying !== null) {
         // A hard landing: one bounce, and stars around his head.
-        if (this.dropping) this.onLand();
+        if (this.dropping && !this.quiet) this.onLand();
         this.dropping = false;
         this.flying = null;
         this.crashed = this.time;

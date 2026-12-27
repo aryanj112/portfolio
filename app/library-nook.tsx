@@ -14,6 +14,7 @@ import { isElectric, isGuitar, type MusicItem, type MusicItemId, musicItems, typ
 import { acousticSongs, electricSongs, nextSong, pianoSongs, radioSongs, singingSongs, type Song, spotifyUrl } from "./music-songs";
 import { type Rect, SCENE_H, SCENE_W } from "./nook-pixels";
 import { NycDrive } from "./nyc-drive";
+import { DROP_EVENT } from "./pixel-drop";
 import { place } from "./place";
 import { Wishlist } from "./wishlist";
 
@@ -81,6 +82,9 @@ export function LibraryNook() {
     sceneRef.current = scene;
     audioRef.current = audio;
     scene.onLand = () => setSaying(true);
+    const dropIn = () => scene.getOut(true);
+    window.addEventListener(DROP_EVENT, dropIn);
+    stage.dataset.house = "ready";
     scene.onRoom = (next) => {
       audio.stop();
       setPlaying(null);
@@ -188,6 +192,7 @@ export function LibraryNook() {
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
+      window.removeEventListener(DROP_EVENT, dropIn);
       audio.close();
       sceneRef.current = null;
       audioRef.current = null;

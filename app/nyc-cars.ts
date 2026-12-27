@@ -3,13 +3,13 @@ import type { Point, Renderer } from "./nyc-render";
 
 /** Cars built from blocks. x is right, y is forward, z is up; blocks can lean in toward the top. */
 type Lean = { front?: number; back?: number; side?: number };
-type Block = { x: [number, number]; y: [number, number]; z: [number, number]; color: number[]; lean?: Lean; glow?: boolean };
+export type Block = { x: [number, number]; y: [number, number]; z: [number, number]; color: number[]; lean?: Lean; glow?: boolean };
 
 const hex = (color: string) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
-const block = (color: string, x: [number, number], y: [number, number], z: [number, number], lean?: Lean): Block => ({ x, y, z, color: hex(color), lean });
-const glow = (color: string, x: [number, number], y: [number, number], z: [number, number]): Block => ({ x, y, z, color: hex(color), glow: true });
+export const block = (color: string, x: [number, number], y: [number, number], z: [number, number], lean?: Lean): Block => ({ x, y, z, color: hex(color), lean });
+export const glow = (color: string, x: [number, number], y: [number, number], z: [number, number]): Block => ({ x, y, z, color: hex(color), glow: true });
 /** The same block on both sides. */
-const pair = (make: (x: [number, number]) => Block, from: number, to: number) => [make([-to, -from]), make([from, to])];
+export const pair = (make: (x: [number, number]) => Block, from: number, to: number) => [make([-to, -from]), make([from, to])];
 
 const wheels = (outer: number, front: number, back: number, size: number) =>
   [front, back].flatMap((y) => [
@@ -116,6 +116,16 @@ const MODELS: Record<CarId | TrafficId, Block[]> = {
   ],
 };
 
+/** Any stack of blocks, anywhere in the air: `pitch` lifts the nose and `roll` drops the right side. */
+export function drawBlocks(renderer: Renderer, blocks: Block[], { x, y, z, angle, pitch, roll, scale }: { x: number; y: number; z: number; angle: number; pitch: number; roll: number; scale: number }) {
+  const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+  const at = (px: number, py: number, pz: number): Point => {
+    const [right, ahead] = [(px + pz * roll) * scale, (py - pz * pitch) * scale];
+    return [x + right * cos + ahead * sin, y + right * sin - ahead * cos, z + (pz + py * pitch - px * roll) * scale];
+  };
+  for (const part of blocks) paintBlock(renderer, part, at);
+}
+
 /** `squash` goes from 0 to 1, a pancake. */
 export function drawCar3d(renderer: Renderer, id: CarId | TrafficId, x: number, y: number, angle: number, roll = 0, squash = 0) {
   const sin = Math.sin(angle);
@@ -127,19 +137,21 @@ export function drawCar3d(renderer: Renderer, id: CarId | TrafficId, x: number, 
     y + (px * sin - py * cos) * wide,
     Math.max(0, pz * tall + (pz > 1 ? px * roll : 0)),
   ];
-  for (const { x: [x0, x1], y: [y0, y1], z: [z0, z1], color, lean = {}, glow: lit } of MODELS[id]) {
-    const { front = 0, back = 0, side = 0 } = lean;
-    const [a, b, c, d] = [at(x0, y0, z0), at(x1, y0, z0), at(x1, y1, z0), at(x0, y1, z0)];
-    const [e, f, g, h] = [
-      at(x0 + side, y0 + back, z1), at(x1 - side, y0 + back, z1), at(x1 - side, y1 - front, z1), at(x0 + side, y1 - front, z1),
-    ];
-    const light = (value: number) => (lit ? 1.1 : value);
-    renderer.face([e, f, b, a], color, light(0.92));
-    renderer.face([f, g, c, b], color, light(0.74));
-    renderer.face([g, h, d, c], color, light(0.85));
-    renderer.face([h, e, a, d], color, light(0.74));
-    renderer.face([h, g, f, e], color, light(1.12));
-  }
+  for (const part of MODELS[id]) paintBlock(renderer, part, at);
+}
+
+function paintBlock(renderer: Renderer, { x: [x0, x1], y: [y0, y1], z: [z0, z1], color, lean = {}, glow: lit }: Block, at: (x: number, y: number, z: number) => Point) {
+  const { front = 0, back = 0, side = 0 } = lean;
+  const [a, b, c, d] = [at(x0, y0, z0), at(x1, y0, z0), at(x1, y1, z0), at(x0, y1, z0)];
+  const [e, f, g, h] = [
+    at(x0 + side, y0 + back, z1), at(x1 - side, y0 + back, z1), at(x1 - side, y1 - front, z1), at(x0 + side, y1 - front, z1),
+  ];
+  const light = (value: number) => (lit ? 1.1 : value);
+  renderer.face([e, f, b, a], color, light(0.92));
+  renderer.face([f, g, c, b], color, light(0.74));
+  renderer.face([g, h, d, c], color, light(0.85));
+  renderer.face([h, e, a, d], color, light(0.74));
+  renderer.face([h, g, f, e], color, light(1.12));
 }
 
 export function drawShadow3d(renderer: Renderer, x: number, y: number, angle: number, half = 15) {
