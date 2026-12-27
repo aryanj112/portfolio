@@ -34,10 +34,13 @@ export function SiteShell({
   children,
   title,
   intro,
+  fullScreen = false,
 }: {
   children: React.ReactNode;
   title?: string;
   intro?: string;
+  /** Nav bar on top, content filling the rest of the screen. */
+  fullScreen?: boolean;
 }) {
   const pathname = usePathname();
   const [wordmarkTone, setWordmarkTone] = useState(wordmarkPaints[0]);
@@ -59,7 +62,7 @@ export function SiteShell({
   };
 
   return (
-    <main className="page">
+    <main className={fullScreen ? "page pageFullScreen" : "page"}>
       <header className="masthead">
         <div className="mastheadTop">
           <Link

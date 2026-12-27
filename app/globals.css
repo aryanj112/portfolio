@@ -3119,65 +3119,560 @@ iframe {
   }
 }
 
-.wishlist h2 {
-  margin: 0 0 16px;
-  font-size: 1.3rem;
-  line-height: 1.2;
-}
-
-.wishlist .plainList li {
-  margin-bottom: 6px;
-}
-
-.wishlist .plainList ul {
-  margin: 6px 0 0;
-  padding-left: 22px;
-}
-
-.wishlist summary {
+/* More Me: full-screen pixel house */
+.pageFullScreen {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  list-style: none;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  padding: 0;
+  overflow: hidden;
 }
 
-.wishlist summary::-webkit-details-marker {
-  display: none;
-}
-
-.wishlist summary::before {
-  content: "▸";
-  color: var(--muted);
-  transition: transform 0.2s ease;
-}
-
-.wishlist details[open] > summary::before {
-  transform: rotate(90deg);
-}
-
-.wishlist summary h2 {
+.pageFullScreen .masthead {
+  flex: none;
+  width: 100%;
   margin: 0;
 }
 
-.wishlist details[open] > summary {
-  margin-bottom: 16px;
+.pageFullScreen .mastheadTop {
+  padding: 10px clamp(16px, 3vw, 48px);
+  border-bottom: 0;
 }
 
-.wishlist .plainList {
+/* Spread every link evenly across the bar. */
+@media (min-width: 761px) {
+  .pageFullScreen .mastheadTop {
+    gap: clamp(32px, 7vw, 120px);
+  }
+
+  .pageFullScreen .topNav {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .pageFullScreen .topNavGroup {
+    display: contents;
+  }
+}
+
+.nook {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 4px solid #3a180a;
+  background: #1f0e08;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.nook > canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+}
+
+.nookTitle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.nookRoom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
+.nookItem {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nook[data-grab="ready"],
+.nook[data-grab="ready"] button {
+  cursor: grab;
+}
+
+.nook[data-grab="holding"],
+.nook[data-grab="holding"] button {
+  cursor: grabbing;
+}
+
+.nookItem:focus-visible {
+  outline: 3px solid #ffe9a8;
+}
+
+.nookItem span {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  z-index: 1;
+  padding: 4px 10px 6px;
+  border: 3px solid #3a180a;
+  background: #f7e6c0;
+  color: #3a180a;
+  font-family: var(--font-pixel), monospace;
+  font-size: 1.25rem;
+  line-height: 1.1;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.nookItem[data-side="left"] span {
+  left: 0;
+}
+
+.nookItem[data-side="right"] span {
+  right: 0;
+}
+
+.nookItem:focus-visible span {
+  opacity: 1;
+}
+
+.nookArrow,
+.nookSound,
+.nookMapButton {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 4px solid #3a180a;
+  background: #f7e6c0;
+  color: #3a180a;
+  box-shadow:
+    inset -4px -4px 0 #d9a866,
+    inset 4px 4px 0 #fff8e4;
+  cursor: pointer;
+}
+
+.nookArrow svg,
+.nookSound svg,
+.nookMapButton svg {
+  width: 28px;
+  height: 28px;
+  fill: currentColor;
+  shape-rendering: crispEdges;
+}
+
+.nookArrow {
+  top: calc(50% - 26px);
+}
+
+.nookArrow[data-side="left"] {
+  left: 12px;
+}
+
+.nookArrow[data-side="right"] {
+  right: 12px;
+}
+
+.nookSound {
+  top: 12px;
+  right: 12px;
+}
+
+.nookMapButton {
+  right: 12px;
+  bottom: 12px;
+}
+
+.nookNowPlaying {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 152px);
+  padding: 7px 16px 9px;
+  border: 4px solid #3a180a;
+  background: #f7e6c0;
+  color: #3a180a;
+  box-shadow:
+    inset -4px -4px 0 #d9a866,
+    inset 4px 4px 0 #fff8e4;
+  font-family: var(--font-pixel), monospace;
+  font-size: 1.3rem;
+  line-height: 1.1;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.nookNowPlaying a {
+  color: #a3252f;
+  text-decoration: underline;
+}
+
+.nookDream {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  z-index: 1;
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  animation: nookDreamIn 500ms steps(5);
+}
+
+.nookDream svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  shape-rendering: crispEdges;
+}
+
+.nookDream iframe {
+  position: absolute;
+  top: calc(16 * var(--u));
+  left: calc(11 * var(--u));
+  width: calc(90 * var(--u));
+  height: calc(50.6 * var(--u));
+  border: 0;
+  background: #0d0c11;
+}
+
+.nookDream .pixelButton {
+  font-family: var(--font-pixel), monospace;
+  position: absolute;
+  top: calc(5 * var(--u));
+  right: calc(9 * var(--u));
+}
+
+@keyframes nookDreamIn {
+  from {
+    opacity: 0;
+    transform: translate(12%, 20%) scale(0.4);
+  }
+}
+
+.nookMap {
+  position: absolute;
+  top: var(--map-y);
+  left: var(--map-x);
+  display: flex;
+  height: var(--map-h);
+  animation: nookMapIn 700ms steps(1);
+}
+
+.nookMap button {
+  position: relative;
+  width: var(--map-w);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.nookMap span {
+  position: absolute;
+  top: calc(100% + 14px);
+  left: 50%;
+  padding: 3px 12px 5px;
+  border: 4px solid #3a180a;
+  background: #f7e6c0;
+  color: #3a180a;
+  font-family: var(--font-pixel), monospace;
+  font-size: clamp(1.05rem, 2.2vw, 1.8rem);
+  line-height: 1;
+  white-space: nowrap;
+  text-transform: capitalize;
+  transform: translateX(-50%);
+}
+
+.nookMap [aria-current] span {
+  background: #ffd257;
+}
+
+.nookMap button:hover,
+.nookMap button:focus-visible {
+  outline: 4px solid #ffd257;
+  outline-offset: -2px;
+}
+
+/* Hold the labels back until the zoom-out lands. */
+@keyframes nookMapIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.nookArrow:focus-visible,
+.nookSound:focus-visible,
+.nookMapButton:focus-visible,
+.pixelCard button:focus-visible {
+  outline: 3px solid #4c97de;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .nookItem:hover span {
+    opacity: 1;
+  }
+
+  .nook[data-grab] .nookItem span {
+    opacity: 0;
+  }
+
+  .nookArrow {
+    opacity: 0;
+    transition: opacity 140ms steps(3);
+  }
+
+  .nook[data-near="left"] .nookArrow[data-side="left"],
+  .nook[data-near="right"] .nookArrow[data-side="right"],
+  .nookArrow:hover,
+  .nookArrow:focus-visible {
+    opacity: 1;
+  }
+
+  .nookArrow:hover,
+  .nookSound:hover,
+  .nookMapButton:hover {
+    background: #ffd98a;
+  }
+}
+
+.pixelCard {
+  max-width: calc(100vw - 40px);
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: #f7e6c0;
+  color: #3a180a;
+  /* Stepped shadows leave the corners notched, like a game text box. */
+  box-shadow:
+    0 -6px 0 #3a180a,
+    0 6px 0 #3a180a,
+    -6px 0 0 #3a180a,
+    6px 0 0 #3a180a,
+    inset -6px -6px 0 #dfb878,
+    inset 6px 6px 0 #fff8e4;
+  font-family: var(--font-pixel), monospace;
+}
+
+.pixelCard[open] {
+  animation: pixelCardIn 240ms steps(5);
+}
+
+.pixelCard::backdrop {
+  background: rgba(20, 8, 4, 0.62);
+}
+
+@keyframes pixelCardIn {
+  from {
+    transform: translateY(48px) scale(0.4);
+  }
+}
+
+.pixelCardBody {
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+}
+
+.pixelCardClose {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 1;
+}
+
+.pixelButton {
+  padding: 8px 14px 10px;
+  border: 4px solid #3a180a;
+  background: #c8323c;
+  color: #fff8e4;
+  box-shadow:
+    inset -4px -4px 0 #8a1c28,
+    inset 4px 4px 0 #ec6a66;
+  font-family: inherit;
+  font-size: 1.31rem;
+  line-height: 1.1;
+  cursor: pointer;
+}
+
+.pixelButton:hover {
+  background: #dc4048;
+}
+
+.pixelButton:active {
+  box-shadow: inset 4px 4px 0 #8a1c28;
+}
+
+.pixelCardClose.pixelButton {
+  padding: 4px 9px 6px;
+}
+
+.bookCard {
+  display: grid;
+  grid-template-columns: 310px 0px;
+  transition: grid-template-columns 300ms steps(8);
+}
+
+.bookCard[data-expanded="true"] {
+  grid-template-columns: 310px 300px;
+}
+
+.bookCardMain {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 60px 28px 28px;
+  text-align: center;
+}
+
+.bookCardMain h2,
+.wishlistCard h2 {
+  margin: 0;
+  font-size: 2.12rem;
+  font-weight: 400;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.bookCardMeta {
+  margin: 8px 0 0;
+  color: #a3252f;
+  font-size: 1.44rem;
+  white-space: pre-wrap;
+}
+
+.bookCardAuthor {
+  margin: 4px 0 0;
+  color: #7a4a26;
+  font-size: 1.31rem;
+}
+
+.bookCardMain img {
+  width: auto;
+  height: 220px;
+  margin: 18px 0 20px;
+  border: 5px solid #3a180a;
+  box-shadow: 6px 6px 0 rgba(58, 24, 10, 0.28);
+}
+
+.bookCardThoughts {
+  overflow: hidden;
+  visibility: hidden;
+  transition: visibility 300ms;
+}
+
+.bookCard[data-expanded="true"] .bookCardThoughts {
+  visibility: visible;
+}
+
+.bookCardThoughts > div {
+  width: 300px;
+  height: 100%;
+  padding: 64px 32px 28px 4px;
+}
+
+.bookCardThoughts h3 {
+  font-weight: 400;
+  margin: 0 0 10px;
+  color: #a3252f;
+  font-size: 1.62rem;
+}
+
+.bookCardThoughts p {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+
+.wishlistCard {
+  width: min(560px, calc(100vw - 40px));
+  padding: 26px 30px 30px;
+}
+
+.wishlistCard h2 {
+  padding-right: 64px;
+}
+
+.wishlist {
+  margin: 18px 0 0;
+  padding: 0;
   list-style: none;
-  padding-left: 0;
+  font-size: 1.4rem;
+  line-height: 1.2;
 }
 
-.wishlist .plainList ul {
-  list-style: disc;
+.wishlist > li {
+  margin-top: 10px;
+}
+
+.wishlist ul {
+  margin: 4px 0 0;
+  padding-left: 46px;
+  color: #6b3a1c;
+  list-style: square;
 }
 
 .wishlistCategory {
-  font-weight: 600;
-  color: var(--text, inherit);
+  color: #a3252f;
 }
 
-.wishlist .plainList ul {
-  padding-left: 44px;
+@media (max-width: 680px) {
+  .pageFullScreen .mastheadTop {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .bookCard,
+  .bookCard[data-expanded="true"] {
+    grid-template-columns: min(310px, calc(100vw - 40px));
+    grid-template-rows: auto 0fr;
+    transition: grid-template-rows 300ms steps(8);
+  }
+
+  .bookCard[data-expanded="true"] {
+    grid-template-rows: auto 1fr;
+  }
+
+  .bookCardThoughts {
+    min-height: 0;
+  }
+
+  .bookCardThoughts > div {
+    width: auto;
+    padding: 0 30px 30px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nookMap,
+  .nookDream,
+  .pixelCard[open] {
+    animation: none;
+  }
+
+  .bookCard {
+    transition: none;
+  }
 }

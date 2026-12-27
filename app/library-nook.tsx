@@ -1,0 +1,565 @@
+"use client";
+
+import { Jersey_10 } from "next/font/google";
+import Image from "next/image";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { TREE_HIT } from "./christmas-room";
+import { DreamCloud } from "./dream-cloud";
+import { libraryBooks } from "./library-books";
+import { hitRect, LibraryScene, type Room, ROOMS } from "./library-scene";
+import { MusicAudio, type PieceId } from "./music-audio";
+import { musicCds, musicVinyls } from "./music-cds";
+import { isElectric, isGuitar, type MusicItem, type MusicItemId, musicItems, type PortraitId } from "./music-room";
+import { acousticSongs, electricSongs, nextSong, type Song, spotifyUrl } from "./music-songs";
+import { type Rect, SCENE_H, SCENE_W } from "./nook-pixels";
+import { place } from "./place";
+import { Wishlist } from "./wishlist";
+
+const pixelFont = Jersey_10({ weight: "400", subsets: ["latin"], variable: "--font-pixel" });
+
+const ROOM_NAMES: Record<Room, string> = {
+  christmas: "Christmas room",
+  library: "library",
+  music: "music room",
+};
+/** Tallest slice of a room to show. Past this (phones), zoom in and let people look around. */
+const MAX_VIEW_H = 240;
+const MAP_ZOOM_MS = 700;
+
+type Card = { kind: "book"; index: number } | { kind: "wishlist" };
+type Banner = Pick<Song, "title" | "artist" | "spotify"> & { link?: string };
+/** What is on: a song with its banner, or a dream with its cloud. */
+type Playing = { id: MusicItemId; banner?: Banner; dream?: Rect };
+type Hoverable = LibraryScene["hovered"];
+
+const sideOf = ({ x, w }: Rect) => (x + w / 2 < SCENE_W / 2 ? "left" : "right");
+
+export function LibraryNook() {
+  const stageRef = useRef<HTMLElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const roomRefs = useRef<Partial<Record<Room, HTMLDivElement | null>>>({});
+  const sceneRef = useRef<LibraryScene | null>(null);
+  const audioRef = useRef<MusicAudio | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const scaleRef = useRef(1);
+  const dragRef = useRef<{ mode: "guy" | "look"; x: number; y: number; moved: boolean } | null>(null);
+  const swallowClickRef = useRef(false);
+  const nextDiscRef = useRef({ cd: 0, vinyl: 0 });
+  /** Where the camera is heading: 0 is inside a room, 1 is the whole house. */
+  const mapTargetRef = useRef<0 | 1>(0);
+  const [room, setRoom] = useState<Room>("library");
+  const [card, setCard] = useState<Card | null>(null);
+  const [showThoughts, setShowThoughts] = useState(false);
+  const [playing, setPlaying] = useState<Playing | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    const canvas = canvasRef.current;
+    const output = canvas?.getContext("2d");
+    if (!stage || !canvas || !output) return;
+
+    const buffer = document.createElement("canvas");
+    const pixels = buffer.getContext("2d")!;
+    const mapBuffer = document.createElement("canvas");
+    const mapPixels = mapBuffer.getContext("2d")!;
+    let zoom = 0;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const scene = new LibraryScene(libraryBooks, still);
+    const audio = new MusicAudio();
+    sceneRef.current = scene;
+    audioRef.current = audio;
+
+    const fit = () => {
+      const { clientWidth: width, clientHeight: height } = stage;
+      if (!width || !height) return;
+      const scale = Math.max(Math.min(width / SCENE_W, height / SCENE_H), height / MAX_VIEW_H);
+      buffer.width = Math.ceil(width / scale);
+      buffer.height = Math.ceil(height / scale);
+      // Whole-number upscaling keeps every pixel the same size.
+      const upscale = Math.min(6, Math.ceil(scale * window.devicePixelRatio));
+      canvas.width = buffer.width * upscale;
+      canvas.height = buffer.height * upscale;
+      canvas.style.width = `${buffer.width * scale}px`;
+      canvas.style.height = `${buffer.height * scale}px`;
+      stage.style.setProperty("--u", `${scale}px`);
+      scaleRef.current = scale;
+      scene.resize(buffer.width, buffer.height);
+
+      // Line the map's room buttons up with the rooms in the zoomed-out house.
+      const house = scene.houseFrame();
+      const mapScale = Math.min(width / house.width, height / house.height);
+      mapBuffer.width = house.width;
+      mapBuffer.height = house.height;
+      stage.style.setProperty("--map-x", `${(width - house.width * mapScale) / 2 + house.roomsX * mapScale}px`);
+      stage.style.setProperty("--map-y", `${(height - house.height * mapScale) / 2 + house.roomsY * mapScale}px`);
+      stage.style.setProperty("--map-w", `${(house.roomsW / ROOMS.length) * mapScale}px`);
+      stage.style.setProperty("--map-h", `${house.roomsH * mapScale}px`);
+    };
+
+    let last = performance.now();
+    const render = (now: number) => {
+      const frameMs = Math.max(0, now - last);
+      if (!still) {
+        // Small steps keep him on pace when frames are slow; the cap stops
+        // him from teleporting after the tab was in the background.
+        let elapsed = Math.min(now - last, 1000);
+        while (elapsed > 0) {
+          scene.update(Math.min(elapsed, 50));
+          elapsed -= 50;
+        }
+      }
+      last = now;
+      const toward = mapTargetRef.current - zoom;
+      zoom = still ? mapTargetRef.current : zoom + Math.sign(toward) * Math.min(Math.abs(toward), frameMs / MAP_ZOOM_MS);
+      if (zoom === 0) {
+        scene.draw(pixels);
+        output.imageSmoothingEnabled = false;
+        output.drawImage(buffer, 0, 0, canvas.width, canvas.height);
+      } else {
+        // Glide between the current view and the whole house.
+        scene.drawMap(mapPixels);
+        const house = scene.houseFrame();
+        const ease = zoom * zoom * (3 - 2 * zoom);
+        const near = canvas.width / buffer.width;
+        const far = Math.min(canvas.width / house.width, canvas.height / house.height);
+        const size = near * (far / near) ** ease;
+        // How far the glide has come, measured by how much is in view.
+        const spread = (1 / size - 1 / near) / (1 / far - 1 / near);
+        const mix = (from: number, to: number) => from + (to - from) * spread;
+        const centerX = mix(house.roomsX + scene.viewX + buffer.width / 2, house.width / 2);
+        const centerY = mix(house.roomsY + buffer.height / 2, house.height / 2);
+        output.fillStyle = "#0e1a38";
+        output.fillRect(0, 0, canvas.width, canvas.height);
+        output.imageSmoothingEnabled = size < 2;
+        output.drawImage(
+          mapBuffer,
+          canvas.width / 2 - centerX * size,
+          canvas.height / 2 - centerY * size,
+          house.width * size,
+          house.height * size,
+        );
+      }
+      for (const name of ROOMS) {
+        const element = roomRefs.current[name];
+        const { x, y } = scene.roomOffset(name);
+        if (element) element.style.transform = `translate(${x * scaleRef.current}px, ${y * scaleRef.current}px)`;
+      }
+      frame = requestAnimationFrame(render);
+    };
+
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(stage);
+    let frame = requestAnimationFrame(render);
+
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      audio.close();
+      sceneRef.current = null;
+      audioRef.current = null;
+    };
+  }, []);
+
+  const hover = (target: Hoverable) => ({
+    onPointerEnter: () => setHovered(target),
+    onPointerLeave: () => setHovered(null),
+    onFocus: () => setHovered(target),
+    onBlur: () => setHovered(null),
+  });
+
+  const setHovered = (target: Hoverable) => {
+    if (sceneRef.current) sceneRef.current.hovered = target;
+  };
+
+  const stopMusic = () => {
+    audioRef.current?.stop();
+    setPlaying(null);
+  };
+
+  const openCard = (next: Card) => {
+    setHovered(null);
+    setShowThoughts(false);
+    setCard(next);
+    if (!dialogRef.current?.open) dialogRef.current?.showModal();
+  };
+
+  const fetchBook = (index: number) => {
+    // Start loading the cover while he walks.
+    new window.Image().src = libraryBooks[index].cover;
+    sceneRef.current?.fetch(index, () => openCard({ kind: "book", index }));
+  };
+
+  const goTo = (next: Room) => {
+    stopMusic();
+    setHovered(null);
+    setRoom(next);
+    sceneRef.current?.goTo(next);
+  };
+
+  const showMap = (open: boolean) => {
+    if (open && playing?.dream) wakeUp();
+    mapTargetRef.current = open ? 1 : 0;
+    setHovered(null);
+    setMapOpen(open);
+  };
+
+  const pickRoom = (next: Room) => {
+    if (next !== room) goTo(next);
+    showMap(false);
+  };
+
+  const wakeUp = () => {
+    stopMusic();
+    sceneRef.current?.finish();
+  };
+
+  const playMusicItem = (picked: MusicItem) => {
+    // The players themselves put on the next disc, or stop the one that is on.
+    let item = picked;
+    if (picked.id === "cd" || picked.id === "vinyl") {
+      const discs = picked.id === "cd" ? musicCds : musicVinyls;
+      const id = discs.find((disc) => disc.id === playing?.id)?.id ?? discs[nextDiscRef.current[picked.id] % discs.length].id;
+      item = musicItems.find((entry) => entry.id === id)!;
+    }
+    const cd = musicCds.find(({ id }) => id === item.id);
+    const vinyl = musicVinyls.find(({ id }) => id === item.id);
+    if (cd) nextDiscRef.current.cd = musicCds.indexOf(cd) + 1;
+    if (vinyl) nextDiscRef.current.vinyl = musicVinyls.indexOf(vinyl) + 1;
+    const scene = sceneRef.current;
+    const audio = audioRef.current;
+    if (!scene || !audio) return;
+    stopMusic();
+    if (playing?.id === item.id) {
+      scene.finish();
+      return;
+    }
+    if (item.kind === "portrait") {
+      scene.use(item, () => setPlaying({ id: item.id, dream: scene.dreamRect(item.standX) }));
+      return;
+    }
+
+    let source: Song | PieceId = item.id === "piano" || item.id === "mic" ? item.id : "blues";
+    let banner: Banner | undefined;
+    if (isGuitar(item.id)) source = nextSong(isElectric(item.id) ? electricSongs : acousticSongs);
+    else if (vinyl) source = { ...nextSong(vinyl.songs), spotify: vinyl.spotify };
+    else if (cd?.song) source = { ...cd.song, artist: cd.artist, spotify: cd.spotify };
+    else if (cd) banner = { title: cd.album, artist: cd.artist, spotify: cd.spotify };
+    if (typeof source !== "string") banner = source;
+
+    audio.unlock(source);
+    scene.use(item, () => {
+      setPlaying({ id: item.id, banner });
+      audio.play(source, () => {
+        setPlaying(null);
+        scene.finish();
+      });
+    });
+  };
+
+  const toggleMuted = () => {
+    audioRef.current?.setMuted(!muted);
+    setMuted(!muted);
+  };
+
+  /** Pointer position in scene pixels. */
+  const pointAt = (event: PointerEvent<HTMLElement>) => {
+    const box = canvasRef.current!.getBoundingClientRect();
+    return { x: (event.clientX - box.left) / scaleRef.current, y: (event.clientY - box.top) / scaleRef.current };
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
+    const scene = sceneRef.current;
+    swallowClickRef.current = false;
+    if (!scene || mapOpen || event.button !== 0 || !event.isPrimary) return;
+    if ((event.target as Element).closest(".nookArrow, .nookSound, .nookMapButton, .nookNowPlaying, .nookDream, dialog")) return;
+    const point = pointAt(event);
+    const onGuy = scene.isOnGuy(point.x, point.y);
+    dragRef.current = { mode: onGuy ? "guy" : "look", x: event.clientX, y: event.clientY, moved: onGuy };
+    if (!onGuy) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.dataset.grab = "holding";
+    swallowClickRef.current = true;
+    setHovered(null);
+    if (!scene.grab()) stopMusic();
+    scene.drag(point.x, point.y);
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
+    const scene = sceneRef.current;
+    const stage = event.currentTarget;
+    if (!scene || mapOpen) return;
+    const drag = dragRef.current;
+    const point = pointAt(event);
+
+    if (drag?.mode === "guy") {
+      scene.drag(point.x, point.y);
+      return;
+    }
+    if (drag) {
+      const deltaX = event.clientX - drag.x;
+      if (!drag.moved && Math.abs(deltaX) < 8) return;
+      if (!scene.pan(deltaX / scaleRef.current)) return;
+      if (!drag.moved) stage.setPointerCapture(event.pointerId);
+      drag.moved = true;
+      drag.x = event.clientX;
+      swallowClickRef.current = true;
+      return;
+    }
+
+    if (scene.isOnGuy(point.x, point.y)) stage.dataset.grab = "ready";
+    else delete stage.dataset.grab;
+    const box = stage.getBoundingClientRect();
+    const across = (event.clientX - box.left) / box.width;
+    const down = (event.clientY - box.top) / box.height;
+    const middle = down > 0.25 && down < 0.75;
+    if (middle && across < 0.12) stage.dataset.near = "left";
+    else if (middle && across > 0.88) stage.dataset.near = "right";
+    else delete stage.dataset.near;
+  };
+
+  const endDrag = (event: PointerEvent<HTMLElement>) => {
+    if (dragRef.current?.mode === "guy") {
+      sceneRef.current?.release();
+      delete event.currentTarget.dataset.grab;
+    }
+    dragRef.current = null;
+  };
+
+  const roomIndex = ROOMS.indexOf(room);
+  const neighbors = [
+    { side: "left", target: ROOMS[roomIndex - 1] },
+    { side: "right", target: ROOMS[roomIndex + 1] },
+  ] as const;
+  const banner = playing?.banner;
+  const book = card?.kind === "book" ? libraryBooks[card.index] : null;
+  const roomProps = (name: Room) => ({
+    className: "nookRoom",
+    inert: mapOpen || room !== name,
+    ref: (element: HTMLDivElement | null) => {
+      roomRefs.current[name] = element;
+    },
+  });
+
+  return (
+    <section
+      ref={stageRef}
+      className={`nook ${pixelFont.variable}`}
+      aria-label="My house"
+      data-map={mapOpen}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && mapOpen) showMap(false);
+      }}
+      onPointerDownCapture={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onPointerLeave={(event) => {
+        delete event.currentTarget.dataset.near;
+      }}
+      onClickCapture={(event) => {
+        // Letting go of him, or of the background, is not a click on what is underneath.
+        // (Keyboard presses have detail 0 and always count.)
+        if (!swallowClickRef.current) return;
+        swallowClickRef.current = false;
+        if (event.detail === 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <h1 className="nookTitle">More Me</h1>
+      <canvas ref={canvasRef} aria-hidden="true" />
+
+      <div {...roomProps("christmas")}>
+        <button
+          type="button"
+          className="nookItem"
+          data-side="left"
+          aria-label="Open my Christmas 2026 wishlist"
+          style={place(TREE_HIT)}
+          onClick={() => sceneRef.current?.visitTree(() => openCard({ kind: "wishlist" }))}
+          {...hover("tree")}
+        />
+      </div>
+
+      <div {...roomProps("library")}>
+        {libraryBooks.map((item, index) => {
+          const hit = hitRect(index);
+          return (
+            <button
+              key={item.slug}
+              type="button"
+              className="nookItem"
+              data-side={sideOf(hit)}
+              aria-label={`${item.title} by ${item.author}`}
+              style={place(hit)}
+              onClick={() => fetchBook(index)}
+              {...hover(index)}
+            >
+              <span aria-hidden="true">{item.title}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div {...roomProps("music")}>
+        {musicItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="nookItem"
+            data-side={sideOf(item.hit)}
+            aria-label={playing?.id === item.id ? `Stop: ${item.label}` : item.action}
+            style={place(item.hit)}
+            onClick={() => playMusicItem(item)}
+            {...hover(item.id)}
+          >
+            <span aria-hidden="true">{playing?.id === item.id ? `Stop ${item.label}` : item.label}</span>
+          </button>
+        ))}
+        {playing?.dream && <DreamCloud id={playing.id as PortraitId} rect={playing.dream} onEnd={wakeUp} />}
+      </div>
+
+      {neighbors.map(
+        ({ side, target }) =>
+          target &&
+          !mapOpen && (
+            <button
+              key={side}
+              type="button"
+              className="nookArrow"
+              data-side={side}
+              aria-label={`Go to the ${ROOM_NAMES[target]}`}
+              onClick={() => goTo(target)}
+            >
+              <svg viewBox="0 0 7 7" aria-hidden="true">
+                <path
+                  d={side === "left" ? "M4 0h1v7H4V6H3V5H2V4H1V3h1V2h1V1h1z" : "M2 0h1v1h1v1h1v1h1v1H5v1H4v1H3v1H2z"}
+                />
+              </svg>
+            </button>
+          ),
+      )}
+      {room === "music" && !mapOpen && !playing?.dream && (
+        <button
+          type="button"
+          className="nookSound"
+          aria-label={muted ? "Turn sound on" : "Turn sound off"}
+          onClick={toggleMuted}
+        >
+          <svg viewBox="0 0 9 9" aria-hidden="true">
+            <path d="M0 3h2V2h1V1h1v7H3V7H2V6H0z" />
+            {muted ? <path d="M5 3h1v1h1V3h1v1H7v1h1v1H7V5H6v1H5V5h1V4H5z" /> : <path d="M5 3h1v3H5zM7 2h1v5H7z" />}
+          </svg>
+        </button>
+      )}
+
+      {banner && !mapOpen && (
+        <div className="nookNowPlaying" role="status">
+          <span>
+            ♪ {banner.title} - {banner.artist}
+          </span>
+          <a href={spotifyUrl(banner)} target="_blank" rel="noreferrer">
+            Spotify
+          </a>
+          {banner.link && (
+            <a href={banner.link} target="_blank" rel="noreferrer">
+              Apple Music
+            </a>
+          )}
+        </div>
+      )}
+      {mapOpen && (
+        <div className="nookMap">
+          {ROOMS.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-label={`Go to the ${ROOM_NAMES[name]}`}
+              aria-current={name === room ? "location" : undefined}
+              onClick={() => pickRoom(name)}
+            >
+              <span>{ROOM_NAMES[name]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        className="nookMapButton"
+        aria-label={mapOpen ? "Close the house map" : "Show the house map"}
+        aria-expanded={mapOpen}
+        onClick={() => showMap(!mapOpen)}
+      >
+        <svg viewBox="0 0 9 9" aria-hidden="true">
+          {mapOpen ? (
+            <path d="M1 1h2v1h1v1h1V2h1V1h2v2H7v1H6v1h1v1h1v2H6V7H5V6H4v1H3v1H1V6h1V5h1V4H2V3H1z" />
+          ) : (
+            <path fillRule="evenodd" d="M4 0h1v1h1v1h1v1h1v1h1v1H8v4H1V5H0V4h1V3h1V2h1V1h1zM4 6v3h1V6z" />
+          )}
+        </svg>
+      </button>
+
+      <dialog
+        ref={dialogRef}
+        className="pixelCard"
+        aria-labelledby="pixel-card-title"
+        onClose={() => sceneRef.current?.putBack()}
+      >
+        <button
+          type="button"
+          className="pixelButton pixelCardClose"
+          aria-label="Close"
+          onClick={() => dialogRef.current?.close()}
+        >
+          X
+        </button>
+        <div className="pixelCardBody">
+          {book && (
+            <div className="bookCard" data-expanded={showThoughts}>
+              <div className="bookCardMain">
+                <h2 id="pixel-card-title">{book.title}</h2>
+                {(book.finished || book.rating) && (
+                  <p className="bookCardMeta">{[book.finished, book.rating].filter(Boolean).join("  ·  ")}</p>
+                )}
+                <p className="bookCardAuthor">{book.author}</p>
+                <Image
+                  key={book.slug}
+                  src={book.cover}
+                  alt={`Cover of ${book.title}`}
+                  width={book.coverSize[0]}
+                  height={book.coverSize[1]}
+                  unoptimized
+                />
+                <button
+                  type="button"
+                  className="pixelButton"
+                  aria-expanded={showThoughts}
+                  aria-controls="book-card-thoughts"
+                  onClick={() => setShowThoughts((shown) => !shown)}
+                >
+                  What do I have to say?
+                </button>
+              </div>
+              <div className="bookCardThoughts" id="book-card-thoughts" aria-hidden={!showThoughts}>
+                <div>
+                  <h3>What I have to say</h3>
+                  <p>{book.thoughts}</p>
+                </div>
+              </div>
+            </div>
+          )}
+          {card?.kind === "wishlist" && (
+            <div className="wishlistCard">
+              <h2 id="pixel-card-title">🎄 Christmas 2026 Wishlist</h2>
+              <Wishlist />
+            </div>
+          )}
+        </div>
+      </dialog>
+    </section>
+  );
+}
