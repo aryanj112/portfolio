@@ -3909,6 +3909,14 @@ iframe {
   left: 12px;
 }
 
+.nycJump {
+  left: 84px;
+}
+
+.jail .nycJump {
+  left: 12px;
+}
+
 /* Mutes the engine and brakes, not the radio. */
 .nycQuiet {
   position: absolute;
@@ -3986,6 +3994,25 @@ iframe {
   font-size: clamp(1.4rem, 3vw, 2.2rem);
   text-align: center;
   transform: translateX(-50%);
+}
+
+/* In and out of Alcatraz through the dark. */
+.jailFade {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: #000;
+  animation: jail-fade 0.6s ease-in both;
+}
+
+.jail > canvas {
+  animation: jail-fade 0.7s ease-out both;
+}
+
+@keyframes jail-fade {
+  from {
+    opacity: 0;
+  }
 }
 
 /* Pick a movie by its poster, also from a seat. */

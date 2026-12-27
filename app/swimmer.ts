@@ -2,9 +2,9 @@ import { block, type Block, drawBlocks } from "./nyc-cars";
 import type { Camera, Renderer } from "./nyc-render";
 import { WATER_DROP } from "./nyc-render";
 
-/** Swimming across the bay to Alcatraz, filmed from just over the water. */
-export type Lap = { from: { x: number; y: number }; to: { x: number; y: number }; time: number; back: boolean };
-export const LAP_MS = 12500;
+/** Diving in, filmed from just over the water. After that he swims by himself. */
+export type Lap = { from: { x: number; y: number }; to: { x: number; y: number }; time: number };
+export const LAP_MS = 4200;
 export const LAP_FADE = 450;
 const DEEP = -WATER_DROP;
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -14,28 +14,20 @@ export function swimAt({ from, to, time }: Lap, length: number) {
   return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, angle: Math.atan2(to.x - from.x, from.y - to.y), t };
 }
 
-/** Three shots: following behind, alongside with the bridge behind him, then closing in on the shore. */
-export function filmSwim(lap: Lap, length: number, still: boolean): Pick<Camera, "x" | "y" | "z" | "yaw"> {
+/** Alongside with the bay behind him, swinging around until the camera is where it stays for the rest of the swim. */
+export function filmSwim(lap: Lap, length: number, still: boolean, end: { back: number; up: number }): Pick<Camera, "x" | "y" | "z" | "yaw"> {
   const { x, y, angle, t } = swimAt(lap, length);
-  const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
-  const bob = still ? 0 : Math.sin(lap.time / 620) * 0.8;
-  const from = (ahead: number, side: number, z: number, lookAhead: number, lookSide: number) => {
-    const [cx, cy] = [x + sin * ahead + cos * side, y - cos * ahead + sin * side];
-    const [tx, ty] = [x + sin * lookAhead + cos * lookSide, y - cos * lookAhead + sin * lookSide];
-    return { x: cx, y: cy, z: z + bob, yaw: Math.atan2(tx - cx, cy - ty) };
-  };
-  if (still || t < 0.34) return from(-52, 15, 5, 60, 0);
-  if (t < 0.67) {
-    const slide = smooth((t - 0.34) / 0.33);
-    return from(16 - slide * 26, 52, 3, 4 - slide * 8, -30);
-  }
-  return from(-50, -14, 4 + smooth((t - 0.67) / 0.33) * 3, 70, 0);
+  const swing = still ? 1 : smooth(Math.min(1, Math.max(0, (t - 0.35) / 0.65)));
+  // From off to the side to straight behind.
+  const around = (1 - swing) * 1.5;
+  const gap = 52 + (end.back - 52) * swing;
+  const yaw = angle - around;
+  return { x: x - Math.sin(yaw) * gap, y: y + Math.cos(yaw) * gap, z: 3 + (end.up + DEEP - 3) * swing, yaw };
 }
 
 /** Front crawl. */
-export function drawSwimmer(renderer: Renderer, lap: Lap, length: number, still: boolean) {
-  const { x, y, angle } = swimAt(lap, length);
-  const beat = still ? 0.6 : lap.time / 230;
+export function drawSwimmer(renderer: Renderer, { x, y, angle, time, effort }: { x: number; y: number; angle: number; time: number; effort: number }, still: boolean) {
+  const beat = still ? 0.6 : time / 230;
   const [skin, shirt, hair] = ["#b0764e", "#2f4a86", "#17131a"];
   const body: Block[] = [
     block(shirt, [-2.6, 2.6], [-5, 2.4], [-1, 1.7]),
@@ -59,14 +51,14 @@ export function drawSwimmer(renderer: Renderer, lap: Lap, length: number, still:
   const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
   const drop = (ahead: number, side: number, up: number, size: number, color = 0xffffffff) =>
     renderer.speck(x + sin * ahead + cos * side, y - cos * ahead + sin * side, DEEP + up, size, color, 3);
-  for (let i = 0; i < 22; i += 1) {
-    const life = still ? 0.4 : (lap.time / 420 + i * 0.137) % 1;
+  for (let i = 0; i < 22 * effort; i += 1) {
+    const life = still ? 0.4 : (time / 420 + i * 0.137) % 1;
     const spread = Math.sin(i * 2.4) * (1 + life * 3);
     if (i % 2) drop(-11 - life * 5, spread, 0.4 + Math.sin(life * Math.PI) * 3.4, 0.6);
     else drop(7 + Math.cos(i) * 2, (i % 4 ? 3.4 : -3.4) + spread * 0.6, 0.4 + Math.sin(life * Math.PI) * 2.6, 0.5, 0xfffff0d8);
   }
-  for (let i = 0; i < 46; i += 1) {
+  for (let i = 0; i < 46 * effort; i += 1) {
     const behind = 6 + i * 1.7;
-    for (const side of [-1, 1]) if ((i + Math.floor(lap.time / 120)) % 3) drop(-behind, side * (2 + behind * 0.2), 0.3, 0.7, i % 2 ? 0xfff3dcc4 : 0xffe0c09a);
+    for (const side of [-1, 1]) if ((i + Math.floor(time / 120)) % 3) drop(-behind, side * (2 + behind * 0.2), 0.3, 0.7, i % 2 ? 0xfff3dcc4 : 0xffe0c09a);
   }
 }

@@ -41,7 +41,7 @@ export type World = {
   land?: (x: number, y: number) => number;
   decks?: Deck[];
   /** An island to swim to: where to look at it from, and where he climbs out. */
-  swim?: { name: string; shore: Rect; x: number; y: number; landing: { x: number; y: number } };
+  swim?: { name: string; shore: Rect; x: number; y: number; landing: { x: number; y: number }; door: { x: number; y: number }; on: (x: number, y: number) => boolean };
   /** How bright a slope is, from which way it faces. */
   shade?: (x: number, y: number) => number;
   isRoad: (x: number, y: number) => boolean;

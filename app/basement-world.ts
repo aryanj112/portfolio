@@ -63,7 +63,7 @@ type Side = "n" | "s" | "e" | "w";
 /** Things have six sides, each a little lighter or darker. */
 const SHADE = { n: 0.92, s: 0.96, e: 0.84, w: 0.88, top: 1.08, bottom: 0.6 };
 
-class Builder {
+export class Builder {
   readonly panels: Panel[] = [];
 
   add(o: Vec, u: Vec, v: Vec, tex: Tex, light: number, n?: Vec, fit = false, glow = false) {

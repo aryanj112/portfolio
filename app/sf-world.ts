@@ -58,12 +58,10 @@ const NORTH = GOLDEN.north - STRETCH.length;
 /** Where the tunnel comes out in the Marin hills, on the drawing. */
 const MOUTH = 150;
 const SEAM = MOUTH - STRETCH.length - TUNNEL.to;
-/** The local station comes in clear once the car is this far along the bridge. */
-const CLEAR = NORTH + 1000;
 /** Two hanging bridges in a row with a block of concrete between them, like the real one. It runs on past the edge of the map. */
 const BAY = { y: STREETS[4], shore: 2322, end: 4440, high: 56, towers: [2700, 3060, 3740, 4100], middle: 3400 };
 /** Alcatraz: an oval of rock, steep at the edges and flat on top. */
-const ROCK = { x: 1790, y: 570, rx: 125, ry: 78, high: 24, dock: { x: 1812, y: 638 } };
+const ROCK = { x: 2150, y: 480, rx: 125, ry: 78, high: 24, dock: { x: 2172, y: 548 } };
 const outOnRock = (x: number, y: number) => Math.hypot((x - ROCK.x) / ROCK.rx, (y - ROCK.y) / ROCK.ry);
 
 /** Bridges climb from the shore, then level off high over the water. */
@@ -480,7 +478,7 @@ export function buildSanFrancisco(): World {
     solids.push({ x: at - 5, y: front - 4, w: 10, h: 8 });
   }
   for (const [x, y] of [[-88, 20], [-80, 34], [-40, 46], [84, -8], [74, -26], [-20, -48], [30, -46]]) plant(ROCK.x + x, ROCK.y + y);
-  found.push({ name: "Alcatraz Island", x: ROCK.x, y: ROCK.y + 34 }, { name: "Alcatraz view", x: 1860, y: STREETS[0] - 10 });
+  found.push({ name: "Alcatraz Island", x: ROCK.x, y: ROCK.y + 34 }, { name: "Alcatraz view", x: 1960, y: STREETS[0] - 10 });
 
   // Railings all the way around, open at the bridges.
   const gaps = [{ x: GOLDEN.x - 8, y: NORTH - 300, w: ROAD + 16, h: GOLDEN.south + 300 - NORTH + 100 }, { x: BAY.shore - 20, y: BAY.y - 8, w: 40, h: ROAD + 16 }];
@@ -555,11 +553,11 @@ export function buildSanFrancisco(): World {
     rise,
     land,
     decks,
-    swim: { name: "Alcatraz", shore: { x: 1480, y: GOLDEN.south - 10, w: 640, h: STREETS[0] - GOLDEN.south + 10 }, x: ROCK.x, y: ROCK.y, landing: ROCK.dock },
+    swim: { name: "Alcatraz", shore: { x: 1480, y: GOLDEN.south - 10, w: 640, h: STREETS[0] - GOLDEN.south + 10 }, x: ROCK.x, y: ROCK.y, landing: ROCK.dock, door: { x: ROCK.x, y: ROCK.y + 42 }, on: (x, y) => outOnRock(x, y) < 1 },
     shade,
     mini: drawMini(),
     // The long bridge is squeezed onto the short one on the map.
-    onMap: (x, y) => [x / MINI, (y > GOLDEN.south ? y : y > NORTH ? GOLDEN.north + ((y - NORTH) / (GOLDEN.south - NORTH)) * (GOLDEN.south - GOLDEN.north) : Math.max(60, y + STRETCH.length)) / MINI],
+    onMap: (x, y) => [x / MINI, (y > GOLDEN.south || (y > STRETCH.from && Math.abs(x - middle(GOLDEN.x)) > 60) ? y : y > NORTH ? GOLDEN.north + ((y - NORTH) / (GOLDEN.south - NORTH)) * (GOLDEN.south - GOLDEN.north) : Math.max(60, y + STRETCH.length)) / MINI],
     mapTurn: 0,
     walls,
     cutouts,
@@ -606,7 +604,8 @@ export function buildSanFrancisco(): World {
     theme: () => GOLDEN_HOUR,
     skyline: { tex: toTex(farSanFrancisco()), x: middle(GOLDEN.x) + 60, y: 2500, from: 6400, near: 2000 },
     seam: { x: middle(GOLDEN.x), y: SEAM, angle: Math.PI, to: "road" },
-    crackle: (_, y) => y < CLEAR,
+    // Only the city itself gets a clear signal, not the bridges into it.
+    crackle: (x, y) => (y < GOLDEN.south && Math.abs(x - middle(GOLDEN.x)) < 120) || y < NORTH || x > BAY.shore,
     snow: () => 0,
   };
 }

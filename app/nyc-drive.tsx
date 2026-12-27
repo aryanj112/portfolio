@@ -1,6 +1,8 @@
 "use client";
 
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { Alcatraz, type WayOut } from "./alcatraz";
+import { JailAudio } from "./alcatraz-audio";
 import { CarSound } from "./car-sound";
 import type { Star } from "./concert";
 import { MayorTalk, ParkVideo } from "./mayor-talk";
@@ -29,16 +31,23 @@ const CONTROLS = [
   ["F", "next song"],
   ["G", "last song"],
   ["E", "switch station"],
-  ["X", "get out, get in, swim, talk"],
+  ["X", "get out, get in, ride, talk"],
+  ["Space", "jump, on foot"],
   ["2", "sport or calm, run or walk"],
   ["M", "car sounds on/off"],
   ["Esc", "drive home"],
   ["H", "hide this"],
 ];
 const CONTROLS_KEY = "drive-controls-hidden";
-const QUIET_KEY = "drive-car-muted";
+const LOUD_KEY = "drive-car-loud";
 
-const HOPS: Record<Hop, string> = { out: "Get out", in: "Get in", talk: "Talk to Mayor Mamdani", swim: "Swim to Alcatraz", back: "Swim back", skip: "Skip" };
+const HOPS: Record<Hop, string> = { out: "Get out", in: "Get in", talk: "Talk to Mayor Mamdani", swim: "Swim to Alcatraz", back: "Swim back", skip: "Skip", enter: "Go inside Alcatraz", ride: "Hop on the cable car", off: "Hop off" };
+
+const OUTSIDE: Record<WayOut, string> = {
+  left: "Back outside. Nobody will believe this",
+  ran: "You made it out! What are they hiding in there?",
+  caught: "They threw you out! What are they hiding in there?",
+};
 
 const DIAL_MAX = 220;
 /** The dial sweeps from lower left, over the top, to lower right. */
@@ -72,9 +81,10 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
   const speedRef = useRef<SVGTextElement>(null);
   const needleRef = useRef<SVGGElement>(null);
   const soundRef = useRef<CarSound | null>(null);
-  /** Engine, tires and brakes off. The radio plays on. */
-  const [quiet, setQuiet] = useState(() => localStorage.getItem(QUIET_KEY) !== null);
+  /** Engine, tires and brakes stay off until he asks for them. The radio plays on. */
+  const [quiet, setQuiet] = useState(() => localStorage.getItem(LOUD_KEY) === null);
   const mutedRef = useRef(muted || quiet);
+  const mutedHouse = useRef(muted);
   const starRef = useRef<Star | null>(null);
   const showRef = useRef<{ song: string; show: Show }>({ song: "", show: null });
   const [place, setPlace] = useState<PlaceId>("ny");
@@ -82,6 +92,15 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
   /** Easy driving and walking, instead of sport mode and running. */
   const [calm, setCalm] = useState(false);
   const [onFoot, setOnFoot] = useState(false);
+  /** Inside the prison. Everything out here waits. */
+  const [jail, setJail] = useState<JailAudio | null>(null);
+  // Back from the prison: the keys belong to the street again.
+  const wasInside = useRef(false);
+  useEffect(() => {
+    if (!jail && wasInside.current) stageRef.current?.focus();
+    wasInside.current = jail !== null;
+  }, [jail]);
+  const insideRef = useRef(false);
   const [swimming, setSwimming] = useState(false);
   const [videoOver, setVideoOver] = useState(false);
   const [talking, setTalking] = useState(false);
@@ -133,6 +152,10 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
     setSwimming(false);
     scene.onSwim = setSwimming;
     scene.onNote = setHint;
+    scene.onEnter = () => {
+      insideRef.current = true;
+      setJail(new JailAudio(mutedHouse.current));
+    };
     const sound = new CarSound(car, mutedRef.current);
     soundRef.current = sound;
     scene.onCrackle = setCrackle;
@@ -166,6 +189,11 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
     const loop = (now: number) => {
       let elapsed = Math.min(Math.max(0, now - last), 250);
       last = now;
+      if (insideRef.current) {
+        heard = now;
+        frame = requestAnimationFrame(loop);
+        return;
+      }
       while (elapsed > 0) {
         scene.update(Math.min(elapsed, 25));
         elapsed -= 25;
@@ -189,6 +217,9 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
         event.preventDefault();
         scene.keys.add(control);
         startDriving();
+      } else if (event.code === "Space" && !scene.talking) {
+        event.preventDefault();
+        if (!event.repeat) scene.jump();
       } else if (event.code === "KeyX" && !event.repeat) scene.hopOut();
       else if (event.code === "Digit2" && !event.repeat) setCalm((now) => !now);
       else if (event.code === "KeyM" && !event.repeat) setQuiet((now) => !now);
@@ -217,10 +248,11 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
   }, [calm, car]);
 
   useEffect(() => {
+    mutedHouse.current = muted;
     mutedRef.current = muted || quiet;
     soundRef.current?.setMuted(muted || quiet);
-    if (quiet) localStorage.setItem(QUIET_KEY, "1");
-    else localStorage.removeItem(QUIET_KEY);
+    if (quiet) localStorage.removeItem(LOUD_KEY);
+    else localStorage.setItem(LOUD_KEY, "1");
   }, [muted, quiet]);
 
   const hold = (control: Control) => {
@@ -241,12 +273,14 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
   };
 
   return (
+    <>
     <div
       ref={stageRef}
       className="nycDrive"
+      inert={jail !== null}
       data-film={swimming}
       role="application"
-      aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, M to turn the car sounds on or off, X to get out of the car or back in anywhere, or to swim to Alcatraz from the shore, H to hide the controls list, Escape to go home."
+      aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, M to turn the car sounds on or off, X to get out of the car or back in anywhere, to ride a cable car, or to swim to Alcatraz from the shore, Space to jump on foot, H to hide the controls list, Escape to go home."
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key === "Escape") onExit();
@@ -334,6 +368,11 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
       <button type="button" className="nycMode" data-foot={onFoot} onPointerDown={(event) => event.preventDefault()} onClick={() => setCalm((now) => !now)}>
         {onFoot ? (calm ? "Walk" : "Run") : calm ? "Calm" : "Sport"}
       </button>
+      {onFoot && (
+        <button type="button" className="nycMode nycJump" onPointerDown={(event) => event.preventDefault()} onClick={() => sceneRef.current?.jump()}>
+          Jump
+        </button>
+      )}
       {street && (
         <p className="nycStreet" role="status">
           {street}
@@ -361,8 +400,9 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
         audio={audio}
         place={place}
         ipod={onFoot}
-        paused={(meeting && !videoOver) || talking}
+        paused={(meeting && !videoOver) || talking || jail !== null}
         crackle={crackle}
+        gate={street === "Golden Gate Bridge"}
         onSong={(song, station) => {
           const star = song && (station === "bieber" || station === "adele") ? station : null;
           const scene = sceneRef.current;
@@ -384,5 +424,17 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
         ))}
       </div>
     </div>
+      {jail && (
+        <Alcatraz
+          audio={jail}
+          onExit={(how) => {
+            jail.close();
+            insideRef.current = false;
+            setJail(null);
+            sceneRef.current?.comeOut(OUTSIDE[how]);
+          }}
+        />
+      )}
+    </>
   );
 }

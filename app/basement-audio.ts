@@ -1,8 +1,8 @@
 /** Every scary sound downstairs, made up on the spot. No recordings. */
 export class BasementAudio {
-  private readonly context = new AudioContext();
-  private readonly output = this.context.createGain();
-  private readonly noise: AudioBuffer;
+  protected readonly context = new AudioContext();
+  protected readonly output = this.context.createGain();
+  protected readonly noise: AudioBuffer;
   private dread: GainNode | null = null;
   private timer = 0;
   private running: GainNode | null = null;
@@ -18,7 +18,7 @@ export class BasementAudio {
     void context.resume();
   }
 
-  private tone(type: OscillatorType, from: number, to: number, at: number, length: number, volume: number, into: AudioNode = this.output) {
+  protected tone(type: OscillatorType, from: number, to: number, at: number, length: number, volume: number, into: AudioNode = this.output) {
     const { context } = this;
     const start = context.currentTime + at;
     const wave = context.createOscillator();
@@ -34,7 +34,7 @@ export class BasementAudio {
     wave.stop(start + length);
   }
 
-  private hiss(kind: BiquadFilterType, pitch: number, at: number, length: number, volume: number) {
+  protected hiss(kind: BiquadFilterType, pitch: number, at: number, length: number, volume: number) {
     const { context } = this;
     const start = context.currentTime + at;
     const source = context.createBufferSource();

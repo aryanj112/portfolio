@@ -43,6 +43,10 @@ export class MusicAudio {
   private muted = false;
   /** Hiss over a station that is out of range. */
   private hiss: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private fuzz = 0;
+  private get clipVolume() {
+    return this.fuzz ? 0.05 + (1 - this.fuzz) * 0.4 : 0.7;
+  }
   private readonly strings = new Map<string, AudioBuffer>();
 
   /** Browsers only allow sound that starts from a click, so call this in the click handler. */
@@ -82,7 +86,7 @@ export class MusicAudio {
       this.clipWanted = true;
       clip.currentTime = 0;
       clip.muted = this.muted;
-      clip.volume = this.hiss ? 0.14 : 0.7;
+      clip.volume = this.clipVolume;
       const { turn } = this;
       const done = () => {
         if (turn === this.turn) onEnd();
@@ -123,10 +127,17 @@ export class MusicAudio {
   }
 
   /** Bury the music in static, or clear it up again. */
-  setStatic(on: boolean) {
+  /** 0 is a clear signal, 1 is nearly all hiss. */
+  setStatic(level: number) {
     const { context, output, hiss } = this;
-    if (on === (hiss !== null) || !context || !output) return;
-    this.clip.volume = on ? 0.14 : 0.7;
+    if (!context || !output) return;
+    this.fuzz = level;
+    this.clip.volume = this.clipVolume;
+    if (level && hiss) {
+      hiss.gain.gain.setTargetAtTime(level * 0.42, context.currentTime, 0.3);
+      return;
+    }
+    if (!level && !hiss) return;
     if (hiss) {
       this.hiss = null;
       hiss.gain.gain.setTargetAtTime(0, context.currentTime, 0.05);
@@ -149,14 +160,14 @@ export class MusicAudio {
     filter.Q.value = 0.4;
     const gain = context.createGain();
     gain.gain.value = 0;
-    gain.gain.setTargetAtTime(0.32, context.currentTime, 0.05);
+    gain.gain.setTargetAtTime(level * 0.42, context.currentTime, 0.05);
     source.connect(filter).connect(gain).connect(output);
     source.start();
     this.hiss = { source, gain };
   }
 
   close() {
-    this.setStatic(false);
+    this.setStatic(0);
     this.stop();
     void this.context?.close();
     this.context = null;

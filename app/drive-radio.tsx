@@ -21,6 +21,10 @@ const DIAL: StationId[] = ["ny", "india", "bieber", "adele", "sf"];
 /** What might be on when he gets in. San Francisco is out of range until he drives there. */
 const STARTERS = DIAL.filter((id) => id !== "sf");
 
+/** Who plays on the Golden Gate Bridge, every time. */
+const onGate = (index: number) => STATIONS.sf.songs[index].artist.startsWith("Malcolm Todd");
+const GATE_SPOTS = STATIONS.sf.songs.map((_, index) => index).filter(onGate);
+
 const BACK = "M4 0h1v7H4V6H3V5H2V4H1V3h1V2h1V1h1z";
 const NEXT = "M2 0h1v1h1v1h1v1h1v1H5v1H4v1H3v1H2z";
 const POWER =
@@ -33,6 +37,7 @@ export function DriveRadio({
   ipod,
   paused,
   crackle,
+  gate,
   onSong,
 }: {
   audio: MusicAudio;
@@ -43,6 +48,8 @@ export function DriveRadio({
   paused: boolean;
   /** Between two cities, with a bad signal. */
   crackle: boolean;
+  /** On the Golden Gate Bridge, where only Malcolm Todd plays. */
+  gate: boolean;
   /** What is on, and which station it is from. */
   onSong: (song: Song | null, station: StationId) => void;
 }) {
@@ -59,18 +66,36 @@ export function DriveRadio({
     setLastLocal(local);
     if (local === "sf" || station === "sf") setStation(local);
   }
-  const fuzzy = !ipod && (crackle || ((station === "ny" || station === "sf") && station !== local));
+  const [lastGate, setLastGate] = useState(false);
+  if (gate !== lastGate) {
+    setLastGate(gate);
+    if (gate) {
+      setStation("sf");
+      if (!onGate(spots.sf)) setSpots({ ...spots, sf: GATE_SPOTS[Math.floor(Math.random() * GATE_SPOTS.length)] });
+    }
+  }
+  /** San Francisco's station is mostly hiss from New York, and gets better the closer the car is. */
+  const away = station === "sf" && place !== "sf" ? (place === "ny" ? 1 : crackle ? 0.3 : 0.55) : station === "ny" && local !== "ny" ? 1 : crackle ? 0.3 : 0;
+  const fuzz = ipod ? 0 : away;
+  const fuzzy = fuzz > 0;
   const { name, songs } = STATIONS[station];
   const song = songs[spots[station]];
 
   const skip = (step: number) =>
-    setSpots((now) => ({ ...now, [station]: (now[station] + step + songs.length) % songs.length }));
+    setSpots((now) => {
+      let next = now[station];
+      do next = (next + step + songs.length) % songs.length;
+      while (gate && station === "sf" && !onGate(next));
+      return { ...now, [station]: next };
+    });
   const tune = (step: number) => {
     failures.current = 0;
     setOn(true);
     skip(step);
   };
   const pick = (id: StationId) => {
+    // No switching until the city.
+    if (gate) return;
     failures.current = 0;
     setOn(true);
     setStation(id);
@@ -104,9 +129,9 @@ export function DriveRadio({
   }, [audio, on, song, station]);
 
   useEffect(() => {
-    audio.setStatic(on && fuzzy);
-    return () => audio.setStatic(false);
-  }, [audio, on, fuzzy]);
+    audio.setStatic(on ? fuzz : 0);
+  }, [audio, on, fuzz]);
+  useEffect(() => () => audio.setStatic(0), [audio]);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -133,7 +158,7 @@ export function DriveRadio({
           <ul>
             {DIAL.map((id) => (
               <li key={id}>
-                <button type="button" aria-pressed={id === station} onPointerDown={(event) => event.preventDefault()} onClick={() => pick(id)}>
+                <button type="button" aria-pressed={id === station} disabled={gate} onPointerDown={(event) => event.preventDefault()} onClick={() => pick(id)}>
                   {STATIONS[id].list}
                 </button>
               </li>
@@ -145,7 +170,7 @@ export function DriveRadio({
           </p>
         </div>
         <div className="nycPodWheel">
-          <button type="button" aria-label="Next playlist" title="Next playlist (E)" onClick={switchStation}>
+          <button type="button" aria-label="Next playlist" title="Next playlist (E)" disabled={gate} onClick={switchStation}>
             MENU
           </button>
           <button type="button" aria-label="Previous song" title="Previous (G)" onClick={() => tune(-1)}>
@@ -170,7 +195,7 @@ export function DriveRadio({
   }
   return (
     <div className="nycRadio" data-static={on && fuzzy} role="group" aria-label="Car radio">
-      <button type="button" className="nycStation" aria-label={`${name}, switch station`} title="Switch station (E)" onClick={switchStation}>
+      <button type="button" className="nycStation" aria-label={`${name}, switch station`} title="Switch station (E)" disabled={gate} onClick={switchStation}>
         {name}
       </button>
       <p className="nycRadioTitle" role="status">
@@ -181,7 +206,7 @@ export function DriveRadio({
         )}
       </p>
       <p className="nycRadioInfo">
-        {on && <span title={song.artist}>{fuzzy ? "*static*" : song.artist}</span>}
+        {on && <span title={song.artist}>{fuzzy && !gate ? "*static*" : song.artist}</span>}
       </p>
       <div>
         <button type="button" className="pixelButton" aria-label="Previous song" title="Previous (G)" onClick={() => tune(-1)}>

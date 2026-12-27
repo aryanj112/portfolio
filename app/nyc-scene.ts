@@ -6,6 +6,7 @@ import { strollAt } from "./knicks";
 import { type Ctx, rect, type Rect } from "./nook-pixels";
 import { comet, drawScreens, grudge, makeCanvas, render } from "./nyc-art";
 import type { Ride } from "./car-sound";
+import { WATER_DROP } from "./nyc-render";
 import { drawSwimmer, filmSwim, type Lap, LAP_FADE, LAP_MS, swimAt } from "./swimmer";
 import { drawCar3d, drawShadow3d, type Stance } from "./nyc-cars";
 import { Renderer, toTex, TRACK, type Tex } from "./nyc-render";
@@ -40,6 +41,8 @@ const POP_MS = 500;
 const CAMERA = { back: 92, up: 24 };
 /** On foot: closer, lower and a lot slower. */
 const ON_FOOT = { back: 66, up: 20, run: 112, walk: 48, turn: 2.7, mph: 0.06 };
+/** In the bay: how fast, and how quickly he turns. */
+const SWIM = { pace: 32, turn: 1.5 };
 const ROOF_CELL = 18;
 /** What calm mode does to the car's top speed and pickup. */
 const CALM = { top: 0.42, push: 0.5 };
@@ -51,7 +54,7 @@ const DOWNHILL = 95;
 const REACH = 27;
 
 /** What the X key does right now. */
-export type Hop = "out" | "in" | "talk" | "swim" | "back" | "skip";
+export type Hop = "out" | "in" | "talk" | "swim" | "back" | "skip" | "enter" | "ride" | "off";
 
 type Giant = { x: number; y: number; from: { x: number; y: number }; to: { x: number; y: number }; air: number | null; rest: number; hurt: number };
 type Flyer = { x: number; y: number; z: number; vx: number; vy: number };
@@ -83,6 +86,15 @@ export class DriveScene {
   /** Swimming to or from the island. */
   private lap: Lap | null = null;
   onSwim: (swimming: boolean) => void = () => {};
+  /** In the water, on his own. */
+  private wet = false;
+  private strokes = 0;
+  /** The cable car he is hanging off the side of, and which way he is looking from it. */
+  private riding: Traffic | null = null;
+  private glance = 0;
+  /** Jumping, on foot. */
+  private leap = { up: 0, speed: 0 };
+  onEnter: () => void = () => {};
   onNote: (note: string) => void = () => {};
   private forward = 0;
   private slide = 0;
@@ -294,8 +306,10 @@ export class DriveScene {
     this.sky.reset();
     this.near = null;
     this.onLandmark(null, 0, 0);
-    this.heard = this.world;
-    this.onPlace(place);
+    if (!this.world.crackle?.(x, y)) {
+      this.heard = this.world;
+      this.onPlace(place);
+    }
     // Have the city ready behind the curtain, so the tunnel never stutters.
     if (place === "road") getPlace("sf");
   }
@@ -304,10 +318,18 @@ export class DriveScene {
     const dt = ms / 1000;
     this.time += ms;
     this.shake = Math.max(0, this.shake - ms);
-    if (this.lap) this.swim(ms);
+    if (this.lap) this.dive(ms);
+    else if (this.wet) this.swim(dt);
+    else if (this.riding) this.hangOn(dt);
     else if (this.parked) this.walk(dt);
     else this.drive(dt);
+    if (this.leap.up || this.leap.speed) {
+      this.leap.speed -= FALL * dt;
+      this.leap.up += this.leap.speed * dt;
+      if (this.leap.up <= 0) this.leap = { up: 0, speed: 0 };
+    }
     this.bounce(dt);
+    if (this.lap || this.wet) [this.z, this.height, this.tilt] = [-WATER_DROP, -WATER_DROP, 0];
     this.moveTraffic(dt);
     this.moveWalkers(dt);
     this.moveHeroes(ms);
@@ -335,20 +357,92 @@ export class DriveScene {
   }
 
   private get lapLength() {
-    return this.still ? 3200 : LAP_MS;
+    return this.still ? 1200 : LAP_MS;
   }
 
-  private swim(ms: number) {
+  /** The jump in plays by itself, then it is up to him. */
+  private dive(ms: number) {
     const lap = this.lap!;
     lap.time += ms;
     const { x, y, angle } = swimAt(lap, this.lapLength);
-    [this.x, this.y, this.angle] = [x, y, angle];
-    if (lap.time < this.lapLength + LAP_FADE) return;
+    [this.x, this.y, this.angle, this.yaw] = [x, y, angle, angle];
+    this.strokes += ms;
+    if (lap.time < this.lapLength) return;
     this.lap = null;
+    this.wet = true;
     this.onSwim(false);
-    this.yaw = this.angle;
+    [this.vx, this.vy] = [Math.sin(angle) * SWIM.pace, -Math.cos(angle) * SWIM.pace];
+    [this.back, this.lift] = [ON_FOOT.back, ON_FOOT.up];
+    this.onNote(y < this.world.swim!.shore.y - 200 ? "Swim back to the city! Hold W" : "Hold W and swim to Alcatraz!");
+  }
+
+  /** Front crawl: slow to turn, and it drifts. Touching land gets him out. */
+  private swim(dt: number) {
+    const swim = this.world.swim!;
+    const { keys } = this;
+    this.angle += (Number(keys.has("right")) - Number(keys.has("left"))) * SWIM.turn * dt;
+    const step = keys.has("gas") ? 1 : keys.has("brake") ? -0.4 : 0;
+    const pace = SWIM.pace * (this.calm ? 0.65 : 1);
+    const ease = 1 - Math.exp(-dt * 2.2);
+    this.vx += (Math.sin(this.angle) * step * pace - this.vx) * ease;
+    this.vy += (-Math.cos(this.angle) * step * pace - this.vy) * ease;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.strokes += dt * 1000 * (0.45 + 0.55 * Math.min(1, Math.hypot(this.vx, this.vy) / SWIM.pace));
+    // The current turns him around before he gets lost.
+    const [x, y] = [Math.max(1380, Math.min(2560, this.x)), Math.max(330, this.y)];
+    if (x !== this.x || y !== this.y) this.onNote("The current is too strong out there");
+    [this.x, this.y] = [x, y];
+    const { shore } = swim;
+    if (swim.on(this.x, this.y)) this.climbOut("You made it to Alcatraz! The front door is open");
+    else if (this.y > shore.y) {
+      this.x = Math.max(shore.x, Math.min(shore.x + shore.w, this.x));
+      this.y = shore.y + 44;
+      this.climbOut("Back on dry land");
+    }
+  }
+
+  /** Space, on foot. */
+  jump() {
+    if (!this.parked || this.lap || this.wet || this.riding || this.talking || this.leap.up) return;
+    this.leap = { up: 0.01, speed: 66 };
+  }
+
+  /** Holding on to a cable car. Left and right look around. */
+  private hangOn(dt: number) {
+    const { angle, x, y } = this.riding!;
+    const { keys } = this;
+    this.glance += (Number(keys.has("right")) - Number(keys.has("left"))) * 2 * dt;
+    if (keys.has("gas")) this.glance *= Math.exp(-dt * 4);
+    this.angle = angle + this.glance;
+    [this.x, this.y] = [x + Math.cos(angle) * 9, y + Math.sin(angle) * 9];
+    [this.vx, this.vy] = [0, 0];
+  }
+
+  /** A cable car close enough to jump on. */
+  private cableCar() {
+    return this.world.traffic.find(({ id, x, y, angle, half }) => {
+      if (id !== "cable") return false;
+      const [dx, dy] = [this.x - x, this.y - y];
+      return Math.abs(dx * Math.cos(angle) + dy * Math.sin(angle)) < 32 && Math.abs(dx * Math.sin(angle) - dy * Math.cos(angle)) < half + 12;
+    });
+  }
+
+  private climbOut(note: string) {
+    this.wet = false;
+    [this.vx, this.vy] = [0, 0];
     this.touchDown();
-    this.onNote(lap.back ? "Back on dry land" : "You made it to Alcatraz! The inside opens later");
+    this.onNote(note);
+  }
+
+  /** Out of the prison's front door again. */
+  comeOut(note: string) {
+    const { door } = this.world.swim!;
+    this.keys.clear();
+    [this.x, this.y, this.angle, this.yaw] = [door.x, door.y + 4, Math.PI, Math.PI];
+    [this.vx, this.vy] = [0, 0];
+    this.touchDown();
+    this.onNote(note);
   }
 
   get speed() {
@@ -383,12 +477,32 @@ export class DriveScene {
     if (swim && (can === "swim" || can === "back")) {
       const here = { x: this.x, y: this.y };
       const { shore, landing } = swim;
-      // Off the railing and in, or back to the same stretch of shore.
-      const beach = { x: can === "swim" ? here.x : 1860, y: shore.y };
-      this.lap = can === "swim" ? { from: { ...beach, y: beach.y - 12 }, to: { ...landing, y: landing.y + 6 }, time: 0, back: false } : { from: { ...landing, y: landing.y + 14 }, to: { ...beach, y: beach.y + 44 }, time: 0, back: true };
+      // Off the railing, or off the rocks.
+      const start = can === "swim" ? { x: here.x, y: shore.y - 12 } : { ...landing, y: landing.y + 14 };
+      const goal = can === "swim" ? { x: swim.x, y: landing.y } : { x: 1980, y: shore.y };
+      const far = Math.hypot(goal.x - start.x, goal.y - start.y);
+      this.lap = { from: start, to: { x: start.x + ((goal.x - start.x) * 95) / far, y: start.y + ((goal.y - start.y) * 95) / far }, time: 0 };
       [this.vx, this.vy] = [0, 0];
       this.keys.clear();
       this.onSwim(true);
+      return;
+    }
+    if (can === "ride") {
+      this.riding = this.cableCar() ?? null;
+      this.glance = 0;
+      this.leap = { up: 0, speed: 0 };
+      this.keys.clear();
+      return;
+    }
+    if (can === "off" && this.riding) {
+      const { angle, x, y } = this.riding;
+      this.riding = null;
+      [this.x, this.y] = [x + Math.cos(angle) * 21, y + Math.sin(angle) * 21];
+      return;
+    }
+    if (can === "enter") {
+      this.keys.clear();
+      this.onEnter();
       return;
     }
     if (can === "talk") {
@@ -421,12 +535,15 @@ export class DriveScene {
     const { park, meetup } = this.world;
     let can: Hop | null = null;
     const { swim, concert } = this.world;
-    if (this.lap) can = this.lap.time > 700 && this.lap.time < this.lapLength ? "skip" : null;
+    if (this.lap) can = this.lap.time > 500 ? "skip" : null;
+    else if (this.wet) can = null;
+    else if (this.riding) can = "off";
     else if (this.parked) {
       if (swim) {
         const toRock = Math.atan2(swim.x - this.x, this.y - swim.y) - this.angle;
         if (within(swim.shore, this.x, this.y) && Math.abs(Math.atan2(Math.sin(toRock), Math.cos(toRock))) < 0.75) can = "swim";
         if (Math.hypot(swim.landing.x - this.x, swim.landing.y - this.y) < 26) can = "back";
+        if (Math.hypot(swim.door.x - this.x, swim.door.y - this.y) < 26 && Math.cos(this.angle) > 0.3) can = "enter";
       }
       const toCar = Math.atan2(this.parked.x - this.x, this.y - this.parked.y) - this.angle;
       // Next to the car and the water, it goes by which one he is looking at.
@@ -434,6 +551,7 @@ export class DriveScene {
       if (Math.hypot(this.parked.x - this.x, this.parked.y - this.y) < REACH && (can !== "swim" || facingCar)) can = "in";
       const mayor = this.mayor();
       if (mayor && Math.hypot(mayor.x - this.x, mayor.y - this.y) < 30) can = "talk";
+      if (!can && this.cableCar()) can = "ride";
     } else if (!this.trip && !this.air && !this.flat) can = "out";
     this.hop = can;
     // X always gets him out. The button only shows up when he stops, or somewhere worth getting out.
@@ -646,7 +764,9 @@ export class DriveScene {
       const ahead = dx * sin - dy * cos;
       // Slower than you or stopped: brake. Pulling away from it: carry on.
       const closing = car.speed > this.vx * sin - this.vy * cos - 4;
-      if (Math.abs(dx * cos + dy * sin) < 14 && ahead > 0 && ahead < half + 95 && closing) clear = false;
+      if (Math.abs(dx * cos + dy * sin) < 14 && ahead > 0 && ahead < half + 95 && closing && car !== this.riding) clear = false;
+      // The driver waits for anyone who walks up.
+      if (car.id === "cable" && this.parked && !this.riding && Math.hypot(dx, dy) < 40) clear = false;
       car.speed += ((clear ? car.cruise : 0) - car.speed) * Math.min(1, dt * (clear ? 1.5 : 7));
       car.at += heading * car.speed * dt;
       if (car.at < car.from || car.at > car.to) {
@@ -656,6 +776,7 @@ export class DriveScene {
         car.at = grid === null ? (start ? car.to : car.from) : start ? car.from : car.to;
       }
       place(car);
+      if (car === this.riding) continue;
       if (Math.abs(car.x - this.x) > 60 || Math.abs(car.y - this.y) > 60) continue;
       const body = across ? { x: car.x - half, y: car.y - 6, w: half * 2, h: 12 } : { x: car.x - 6, y: car.y - half, w: 12, h: half * 2 };
       for (const end of [-7, 7]) this.pushOut(body, end);
@@ -827,7 +948,7 @@ export class DriveScene {
     const { renderer, world } = this;
     const jolt = this.shake && !this.still ? Math.sin(this.time / 18) * Math.min(1.2, this.shake / 220) : 0;
     const { lap } = this;
-    const film = lap && filmSwim(lap, this.lapLength, this.still);
+    const film = lap && filmSwim(lap, this.lapLength, this.still, ON_FOOT);
     const camX = film ? film.x : this.x - Math.sin(this.yaw) * this.back;
     const camY = film ? film.y : this.y + Math.cos(this.yaw) * this.back;
     const focal = Math.max(viewW * 0.68, viewH * 0.5);
@@ -838,7 +959,7 @@ export class DriveScene {
       z: film ? film.z : Math.max(this.height + this.lift - this.tilt * this.back * 0.9, this.rise(camX, camY) + 12),
       yaw: film ? film.yaw : this.yaw,
       focal,
-      horizon: film ? Math.round(viewH * 0.39) : Math.round(viewH * 0.45 + jolt + this.tilt * focal * 0.72),
+      horizon: film || this.wet ? Math.round(viewH * 0.38) : Math.round(viewH * 0.45 + jolt + this.tilt * focal * 0.72),
     }, world.theme(this.x));
     if (world.skyline) {
       // It comes out of the haze as you get closer.
@@ -890,11 +1011,14 @@ export class DriveScene {
       world.meetup.draw(renderer, this.meetTime, this.strolling ? "stroll" : this.meeting && !this.still ? "shake" : "wait", { x: mayor.x, y: mayor.y, angle, moving });
     }
 
-    if (lap) drawSwimmer(renderer, lap, this.lapLength, this.still);
+    if (lap || this.wet) {
+      const effort = lap ? 1 : 0.15 + 0.85 * Math.min(1, Math.hypot(this.vx, this.vy) / SWIM.pace);
+      drawSwimmer(renderer, { x: this.x, y: this.y, angle: this.angle, time: this.strokes, effort }, this.still);
+    }
     else if (this.parked) {
       this.guy ??= ([0, 1, 2] as const).map((step) => toTex(walkingAway(step)));
       const moving = Math.hypot(this.vx, this.vy) > 6;
-      renderer.sprite(this.guy[moving ? 1 + (Math.floor(this.time / (this.calm ? 210 : 115)) % 2) : 0], this.x, this.y, this.z, GUY_SCALE, 8);
+      renderer.sprite(this.guy[moving ? 1 + (Math.floor(this.time / (this.calm ? 210 : 115)) % 2) : 0], this.x, this.y, this.z + this.leap.up + (this.riding ? 5 : 0), GUY_SCALE, 8);
     }
 
     if (world.concert && this.concert && Math.hypot(world.concert.x - this.x, world.concert.y - this.y) < 900) {
@@ -953,8 +1077,7 @@ export class DriveScene {
       const bar = Math.round(viewH * 0.09);
       rect(ctx, "#0b0709", 0, 0, viewW, bar);
       rect(ctx, "#0b0709", 0, viewH - bar, viewW, bar);
-      const over = lap.time - this.lapLength;
-      ctx.globalAlpha = Math.max(0, Math.min(1, Math.max(1 - lap.time / LAP_FADE, over / LAP_FADE)));
+      ctx.globalAlpha = Math.max(0, 1 - lap.time / LAP_FADE);
       rect(ctx, "#0b0709", 0, 0, viewW, viewH);
       ctx.globalAlpha = 1;
     } else this.drawMap(ctx, viewW, mapTop);
@@ -972,7 +1095,7 @@ export class DriveScene {
       this.renderer.face(([[-size, -size], [size, -size], [size, size], [-size, size]] as const).map(([dx, dy]) => [x + dx, y + dy, rise(x + dx, y + dy)]), [0, 0, 0], 1, true);
     const car = this.parked ?? this;
     drawShadow3d(this.renderer, car.x, car.y, car.angle, 15, rise);
-    if (this.parked && !this.lap) spot(this.x, this.y, 4);
+    if (this.parked && !this.lap && !this.wet) spot(this.x, this.y, 4);
     for (const { x, y, angle, half } of nearby) drawShadow3d(this.renderer, x, y, angle, half + 1, rise);
     // Mid-leap, the shadow waits where it will land: time to steer away.
     if (this.giant) spot(this.giant.air === null ? this.giant.x : this.giant.to.x, this.giant.air === null ? this.giant.y : this.giant.to.y, 13);
