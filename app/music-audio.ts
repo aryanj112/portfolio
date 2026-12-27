@@ -1,16 +1,12 @@
 import type { Song } from "./music-songs";
 
 /** Small original tunes, synthesized in the browser so there are no audio files. */
-type Voice = "clean" | "piano" | "hum" | "bass" | "hat";
+type Voice = "clean" | "piano" | "bass" | "hat";
 /** [beat, MIDI note, length in beats, volume] */
 type Note = [number, number, number, number?];
 type Part = { voice: Voice; notes: Note[] };
 type Piece = { bpm: number; beats: number; parts: Part[] };
 
-const arpeggio = (chords: number[][], order: number[], step: number): Note[] =>
-  chords.flatMap((chord, bar) =>
-    order.map((tone, i): Note => [bar * order.length * step + i * step, chord[tone], step * 3, i === 0 ? 1 : 0.7]),
-  );
 const strum = (beat: number, chord: number[], length: number, volume = 0.6): Note[] =>
   chord.map((note, i): Note => [beat + i * 0.035, note, length, volume]);
 const every = (count: number, make: (bar: number) => Note[]): Note[] =>
@@ -18,22 +14,9 @@ const every = (count: number, make: (bar: number) => Note[]): Note[] =>
 
 const shuffleRoots = [45, 45, 50, 45, 52, 50, 45, 52];
 
-export type PieceId = "piano" | "mic" | "blues";
+export type PieceId = "blues";
 
 const PIECES: Record<PieceId, Piece> = {
-  piano: {
-    bpm: 80,
-    beats: 18,
-    parts: [
-      { voice: "piano", notes: [...arpeggio([[41, 53, 57, 60], [40, 52, 55, 60], [38, 53, 57, 62], [46, 53, 58, 62]], [0, 1, 2, 3, 2, 1, 2, 1], 0.5).map(([b, n, l, v]): Note => [b, n, l, (v ?? 1) * 0.6]), ...strum(16, [41, 53, 57, 60, 65], 4, 0.7)] },
-      { voice: "piano", notes: [[0, 72, 2], [2, 77, 1], [3, 76, 1], [4, 72, 2.5], [7, 74, 1], [8, 77, 1.5], [9.5, 76, 0.5], [10, 74, 2], [12, 70, 1], [13, 74, 1], [14, 72, 1], [15, 70, 1], [16, 69, 4]] },
-    ],
-  },
-  mic: {
-    bpm: 88,
-    beats: 12,
-    parts: [{ voice: "hum", notes: [[0, 57, 1], [1, 60, 1], [2, 62, 2], [4, 64, 1], [5, 62, 1], [6, 60, 2], [8, 57, 0.5], [8.5, 60, 0.5], [9, 55, 1], [10, 57, 2.5]] }],
-  },
   blues: {
     bpm: 112,
     beats: 64,
@@ -143,8 +126,8 @@ export class MusicAudio {
     const gain = context.createGain();
     const filter = context.createBiquadFilter();
     filter.type = "lowpass";
-    gain.gain.value = { clean: 0.5, piano: 0.3, hum: 0.3, bass: 0.7, hat: 0.12 }[voice];
-    filter.frequency.value = { clean: 4200, piano: 5000, hum: 1100, bass: 700, hat: 14000 }[voice];
+    gain.gain.value = { clean: 0.5, piano: 0.3, bass: 0.7, hat: 0.12 }[voice];
+    filter.frequency.value = { clean: 4200, piano: 5000, bass: 700, hat: 14000 }[voice];
     filter.connect(gain).connect(bus);
     return filter;
   }
@@ -155,28 +138,19 @@ export class MusicAudio {
     envelope.connect(to);
     const end = at + length;
 
-    if (voice === "piano" || voice === "hum") {
-      const partials = voice === "piano" ? [1, 0.45, 0.2, 0.1] : [1, 0.5, 0.35];
-      const attack = voice === "piano" ? 0.005 : 0.09;
+    if (voice === "piano") {
+      const partials = [1, 0.45, 0.2, 0.1];
+      const attack = 0.005;
       envelope.gain.setValueAtTime(0, at);
       envelope.gain.linearRampToValueAtTime(volume, at + attack);
-      if (voice === "piano") envelope.gain.setTargetAtTime(volume * 0.25, at + attack, 0.35);
-      envelope.gain.setTargetAtTime(0, end, voice === "piano" ? 0.18 : 0.06);
+      envelope.gain.setTargetAtTime(volume * 0.25, at + attack, 0.35);
+      envelope.gain.setTargetAtTime(0, end, 0.18);
       partials.forEach((level, i) => {
         const oscillator = context.createOscillator();
         const partial = context.createGain();
         partial.gain.value = level;
         oscillator.frequency.value = frequency(note) * (i + 1);
         oscillator.connect(partial).connect(envelope);
-        if (voice === "hum") {
-          const vibrato = context.createOscillator();
-          const depth = context.createGain();
-          vibrato.frequency.value = 5.2;
-          depth.gain.value = frequency(note) * (i + 1) * 0.008;
-          vibrato.connect(depth).connect(oscillator.frequency);
-          vibrato.start(at);
-          vibrato.stop(end + 0.5);
-        }
         oscillator.start(at);
         oscillator.stop(end + 1);
       });

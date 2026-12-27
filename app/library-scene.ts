@@ -1,4 +1,5 @@
 import { drawChristmasLife, drawChristmasRoom, TREE_STAND_X } from "./christmas-room";
+import { drawDriveway, drawDrivewaySky, drawHeadlights, drawSnowfall, type CarId, FACADE_X, FRONT_DOOR } from "./driveway";
 import type { LibraryBook } from "./library-books";
 import { drawHouse, type HouseFrame } from "./house-exterior";
 import { type MusicCd, musicCds, type MusicVinyl, musicVinyls } from "./music-cds";
@@ -27,12 +28,12 @@ import { type Ctx, drawFloor, type Extent, FEET_Y, FLOOR_Y, type Rect, rect, SCE
  * side in one long world and the camera pans between them. Each room is laid
  * out in its own 320 x 170 space; walls and floor stretch to fill the screen.
  */
-export const ROOMS = ["christmas", "library", "music"] as const;
+export const ROOMS = ["driveway", "christmas", "library", "music"] as const;
 export type Room = (typeof ROOMS)[number];
 
 /** Where he reads and waits, in room pixels. */
 const READ_X = 160;
-const HOMES: Record<Room, number> = { christmas: 146, library: 225, music: PLAY_X };
+const HOMES: Record<Room, number> = { driveway: 247, christmas: 146, library: 225, music: PLAY_X };
 /** Within reach of the amp. */
 const AMP_X = 54;
 const CLOUD_W = 112;
@@ -431,20 +432,22 @@ function drawArmchair(ctx: Ctx) {
 
 export class LibraryScene {
   /** Book or music item under the pointer or keyboard focus. */
-  hovered: number | MusicItemId | "tree" | null = null;
+  hovered: number | MusicItemId | CarId | "tree" | "door" | null = null;
 
   private readonly backdrops: Record<Room, HTMLCanvasElement> = {
+    driveway: document.createElement("canvas"),
     christmas: document.createElement("canvas"),
     library: document.createElement("canvas"),
     music: document.createElement("canvas"),
   };
+  private readonly sky = document.createElement("canvas");
   private house: HTMLCanvasElement | null = null;
   private viewW = SCENE_W;
   private viewH = SCENE_H;
   private readonly heat: number[] = new Array(40 * 34).fill(0);
   private steps: Step[] = [];
   private held: number | null = null;
-  private room: Room = "library";
+  private room: Room = "driveway";
   private camera = 0;
   /** Sideways look-around on screens too narrow for a whole room. */
   private panned: number | null = null;
@@ -475,7 +478,7 @@ export class LibraryScene {
     private readonly books: LibraryBook[],
     private readonly still: boolean,
   ) {
-    this.x = this.at(HOMES.library);
+    this.x = this.at(HOMES.driveway);
     this.resize(SCENE_W, SCENE_H);
     for (let i = 0; i < 60; i += 1) this.burn();
   }
@@ -492,13 +495,19 @@ export class LibraryScene {
       canvas.height = ext.bottom - ext.top;
       const ctx = canvas.getContext("2d")!;
       ctx.translate(-ext.left, -ext.top);
-      if (room === "christmas") drawChristmasRoom(ctx, ext);
+      if (room === "driveway") drawDriveway(ctx, ext);
+      else if (room === "christmas") drawChristmasRoom(ctx, ext);
       else if (room === "library") drawLibraryRoom(ctx, ext);
       else drawMusicRoom(ctx, ext);
       // Door frame where two rooms meet.
-      rect(ctx, "#3a180a", ext.left, ext.top, 2, FLOOR_Y - ext.top);
+      if (room !== "driveway") rect(ctx, "#3a180a", ext.left, ext.top, 2, FLOOR_Y - ext.top);
       rect(ctx, "#3a180a", ext.right - 2, ext.top, 2, FLOOR_Y - ext.top);
     }
+    this.sky.width = ext.right - ext.left;
+    this.sky.height = ext.bottom - ext.top;
+    const sky = this.sky.getContext("2d")!;
+    sky.translate(-ext.left, -ext.top);
+    drawDrivewaySky(sky, ext);
     this.x = this.origin(this.room) + localX;
     this.camera = this.cameraTarget();
   }
@@ -957,7 +966,7 @@ export class LibraryScene {
 
   /** Everything the map shows: the house with sky and snow around it, shaped like the screen. */
   houseFrame(): HouseFrame {
-    const { left, right } = this.extent();
+    const { left, right, top } = this.extent();
     const roomsW = (right - left) * ROOMS.length;
     const width = Math.ceil(roomsW * 1.16);
     // Leave space for the roof above and some snow below.
@@ -969,6 +978,8 @@ export class LibraryScene {
       roomsY: Math.round((height - this.viewH) * 0.68),
       roomsW,
       roomsH: this.viewH,
+      yardW: FACADE_X - left,
+      yardH: FLOOR_Y - top,
     };
   }
 
@@ -990,7 +1001,7 @@ export class LibraryScene {
     for (let i = 0; i < 90; i += 1) {
       const y = (i * 71 + (this.still ? 0 : this.time) * (0.02 + (i % 4) * 0.008)) % frame.height;
       const x = (i * 137 + Math.sin(this.time / 1100 + i) * 10 + frame.width) % frame.width;
-      const inside = y > frame.roomsY - 4 && y < frame.roomsY + frame.roomsH && x > frame.roomsX - 12 && x < frame.roomsX + frame.roomsW + 12;
+      const inside = y > frame.roomsY - 4 && y < frame.roomsY + frame.roomsH && x > frame.roomsX + frame.yardW - 12 && x < frame.roomsX + frame.roomsW + 12;
       if (!inside) rect(ctx, "#ffffff", Math.floor(x), Math.floor(y), 3, 3);
     }
   }
@@ -1014,8 +1025,10 @@ export class LibraryScene {
       if (origin + ext.right <= camera || origin + ext.left >= camera + width) continue;
       ctx.save();
       ctx.translate(origin, 0);
+      if (room === "driveway" && !whole) ctx.drawImage(this.sky, ext.left, ext.top);
       ctx.drawImage(this.backdrops[room], ext.left, ext.top);
-      if (room === "christmas") drawChristmasLife(ctx, this.still ? 400 : this.time, this.hovered === "tree", ext);
+      if (room === "driveway") this.drawYard(ctx);
+      else if (room === "christmas") drawChristmasLife(ctx, this.still ? 400 : this.time, this.hovered === "tree", ext);
       else if (room === "library") this.drawLibrary(ctx, ext);
       else this.drawMusic(ctx);
       ctx.restore();
@@ -1040,8 +1053,19 @@ export class LibraryScene {
     }
     ctx.translate(music, 0);
     if (this.performing || this.record) this.drawNotes(ctx);
+    if (!whole) {
+      const yard = this.origin("driveway") - music;
+      ctx.translate(yard, 0);
+      drawSnowfall(ctx, ext, this.still ? 0 : this.time);
+      ctx.translate(-yard, 0);
+    }
     if (this.dream && !whole) this.drawThoughts(ctx, this.dream);
     ctx.restore();
+  }
+
+  private drawYard(ctx: Ctx) {
+    drawHeadlights(ctx, this.hovered);
+    if (this.hovered === "door") this.drawBrackets(ctx, FRONT_DOOR);
   }
 
   private drawLibrary(ctx: Ctx, ext: Extent) {
@@ -1068,18 +1092,22 @@ export class LibraryScene {
       if (isGuitar(id)) {
         if (id !== this.guitar) drawWallGuitar(ctx, id, active);
       } else if (active && !id.startsWith("cd-") && !id.startsWith("vinyl-")) {
-        // Corner brackets around whatever is under the pointer.
-        const right = hit.x + hit.w;
-        const bottom = hit.y + hit.h;
-        for (const x of [hit.x - 2, right - 3]) {
-          rect(ctx, "#ffe9a8", x, hit.y - 2, 5, 1);
-          rect(ctx, "#ffe9a8", x, bottom + 1, 5, 1);
-        }
-        for (const y of [hit.y - 2, bottom - 3]) {
-          rect(ctx, "#ffe9a8", hit.x - 2, y, 1, 5);
-          rect(ctx, "#ffe9a8", right + 1, y, 1, 5);
-        }
+        this.drawBrackets(ctx, hit);
       }
+    }
+  }
+
+  /** Corner brackets around whatever is under the pointer. */
+  private drawBrackets(ctx: Ctx, { x: hitX, y: hitY, w, h }: Rect) {
+    const right = hitX + w;
+    const bottom = hitY + h;
+    for (const x of [hitX - 2, right - 3]) {
+      rect(ctx, "#ffe9a8", x, hitY - 2, 5, 1);
+      rect(ctx, "#ffe9a8", x, bottom + 1, 5, 1);
+    }
+    for (const y of [hitY - 2, bottom - 3]) {
+      rect(ctx, "#ffe9a8", hitX - 2, y, 1, 5);
+      rect(ctx, "#ffe9a8", right + 1, y, 1, 5);
     }
   }
 

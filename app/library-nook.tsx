@@ -5,12 +5,13 @@ import Image from "next/image";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { TREE_HIT } from "./christmas-room";
 import { DreamCloud } from "./dream-cloud";
+import { cars, FRONT_DOOR } from "./driveway";
 import { libraryBooks } from "./library-books";
 import { hitRect, LibraryScene, type Room, ROOMS } from "./library-scene";
 import { MusicAudio, type PieceId } from "./music-audio";
 import { musicCds, musicVinyls } from "./music-cds";
 import { isElectric, isGuitar, type MusicItem, type MusicItemId, musicItems, type PortraitId } from "./music-room";
-import { acousticSongs, electricSongs, nextSong, type Song, spotifyUrl } from "./music-songs";
+import { acousticSongs, electricSongs, nextSong, pianoSongs, singingSongs, type Song, spotifyUrl } from "./music-songs";
 import { type Rect, SCENE_H, SCENE_W } from "./nook-pixels";
 import { place } from "./place";
 import { Wishlist } from "./wishlist";
@@ -18,6 +19,7 @@ import { Wishlist } from "./wishlist";
 const pixelFont = Jersey_10({ weight: "400", subsets: ["latin"], variable: "--font-pixel" });
 
 const ROOM_NAMES: Record<Room, string> = {
+  driveway: "driveway",
   christmas: "Christmas room",
   library: "library",
   music: "music room",
@@ -47,7 +49,7 @@ export function LibraryNook() {
   const nextDiscRef = useRef({ cd: 0, vinyl: 0 });
   /** Where the camera is heading: 0 is inside a room, 1 is the whole house. */
   const mapTargetRef = useRef<0 | 1>(0);
-  const [room, setRoom] = useState<Room>("library");
+  const [room, setRoom] = useState<Room>("driveway");
   const [card, setCard] = useState<Card | null>(null);
   const [showThoughts, setShowThoughts] = useState(false);
   const [playing, setPlaying] = useState<Playing | null>(null);
@@ -241,9 +243,11 @@ export function LibraryNook() {
       return;
     }
 
-    let source: Song | PieceId = item.id === "piano" || item.id === "mic" ? item.id : "blues";
+    let source: Song | PieceId = "blues";
     let banner: Banner | undefined;
     if (isGuitar(item.id)) source = nextSong(isElectric(item.id) ? electricSongs : acousticSongs);
+    else if (item.id === "mic") source = nextSong(singingSongs);
+    else if (item.id === "piano") source = nextSong(pianoSongs, true);
     else if (vinyl) source = { ...nextSong(vinyl.songs), spotify: vinyl.spotify };
     else if (cd?.song) source = { ...cd.song, artist: cd.artist, spotify: cd.spotify };
     else if (cd) banner = { title: cd.album, artist: cd.artist, spotify: cd.spotify };
@@ -373,6 +377,25 @@ export function LibraryNook() {
       <h1 className="nookTitle">More Me</h1>
       <canvas ref={canvasRef} aria-hidden="true" />
 
+      <div {...roomProps("driveway")}>
+        {cars.map(({ id, label, hit }) => (
+          <div key={id} className="nookItem nookLabel" data-side={sideOf(hit)} style={place(hit)} {...hover(id)}>
+            <span>{label}</span>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="nookItem"
+          data-side="right"
+          aria-label="Go inside"
+          style={place(FRONT_DOOR)}
+          onClick={() => goTo("christmas")}
+          {...hover("door")}
+        >
+          <span aria-hidden="true">Go inside</span>
+        </button>
+      </div>
+
       <div {...roomProps("christmas")}>
         <button
           type="button"
@@ -417,7 +440,7 @@ export function LibraryNook() {
             onClick={() => playMusicItem(item)}
             {...hover(item.id)}
           >
-            <span aria-hidden="true">{playing?.id === item.id ? `Stop ${item.label}` : item.label}</span>
+            <span aria-hidden="true">{playing?.id === item.id ? `Stop ${item.label}` : (item.hint ?? item.label)}</span>
           </button>
         ))}
         {playing?.dream && <DreamCloud id={playing.id as PortraitId} rect={playing.dream} onEnd={wakeUp} />}

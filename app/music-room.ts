@@ -9,6 +9,8 @@ export type MusicItem = {
   id: MusicItemId;
   kind: "guitar" | "portrait" | "mic" | "piano" | "record";
   label: string;
+  /** Shown on hover instead of the label. */
+  hint?: string;
   action: string;
   hit: Rect;
   /** Where he stands to use it. */
@@ -18,15 +20,15 @@ export type MusicItem = {
 export const PLAY_X = 66;
 
 export const musicItems: MusicItem[] = [
-  { id: "kid-acoustic", kind: "guitar", label: "Kid-size acoustic", action: "Play the kid-size acoustic", hit: { x: 12, y: 18, w: 29, h: 78 }, standX: 27 },
-  { id: "blue-tele", kind: "guitar", label: "Blue Tele", action: "Play the blue Tele", hit: { x: 41, y: 18, w: 31, h: 78 }, standX: 57 },
+  { id: "kid-acoustic", kind: "guitar", label: "Kid-size acoustic", hint: "My first guitar", action: "Play the kid-size acoustic", hit: { x: 12, y: 18, w: 29, h: 78 }, standX: 27 },
+  { id: "blue-tele", kind: "guitar", label: "Blue Tele", hint: "My first electric Tele", action: "Play the blue Tele", hit: { x: 41, y: 18, w: 31, h: 78 }, standX: 57 },
   { id: "tacoma-acoustic", kind: "guitar", label: "Tacoma cutaway acoustic", action: "Play the Tacoma cutaway acoustic", hit: { x: 72, y: 18, w: 34, h: 78 }, standX: 89 },
   { id: "larry-carlton-s7", kind: "guitar", label: "Larry Carlton S7 (HSS)", action: "Play the Larry Carlton S7", hit: { x: 106, y: 18, w: 31, h: 78 }, standX: 121 },
   { id: "john-mayer", kind: "portrait", label: "John Mayer", action: "Daydream about John Mayer playing live", hit: { x: 149, y: 14, w: 26, h: 34 }, standX: 162 },
   { id: "eric-clapton", kind: "portrait", label: "Eric Clapton", action: "Daydream about Eric Clapton playing live", hit: { x: 180, y: 14, w: 26, h: 34 }, standX: 193 },
   { id: "jimi-hendrix", kind: "portrait", label: "Jimi Hendrix", action: "Daydream about Jimi Hendrix playing live", hit: { x: 211, y: 14, w: 26, h: 34 }, standX: 224 },
-  { id: "mic", kind: "mic", label: "Mic", action: "Sing into the mic", hit: { x: 101, y: 112, w: 25, h: 48 }, standX: 113 },
-  { id: "piano", kind: "piano", label: "Grand piano", action: "Play the grand piano", hit: { x: 140, y: 82, w: 100, h: 74 }, standX: 148 },
+  { id: "mic", kind: "mic", label: "Mic", hint: "My singing inspirations", action: "Sing into the mic", hit: { x: 101, y: 112, w: 25, h: 48 }, standX: 113 },
+  { id: "piano", kind: "piano", label: "Grand piano", hint: "Next instrument to learn", action: "Play the grand piano", hit: { x: 140, y: 82, w: 100, h: 74 }, standX: 148 },
   { id: "vinyl", kind: "record", label: "Vinyl player", action: "Play the next record", hit: { x: 248, y: 92, w: 32, h: 30 }, standX: 262 },
   { id: "cd", kind: "record", label: "CD player", action: "Play the next CD", hit: { x: 280, y: 92, w: 30, h: 30 }, standX: 293 },
 ];

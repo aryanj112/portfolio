@@ -1,11 +1,14 @@
 import { type Ctx, rect, seeded } from "./nook-pixels";
 
 /** The house seen from outside, in world pixels. Rooms go at (roomsX, roomsY). */
-export type HouseFrame = { width: number; height: number; roomsX: number; roomsY: number; roomsW: number; roomsH: number };
+export type HouseFrame = { width: number; height: number; roomsX: number; roomsY: number; roomsW: number; roomsH: number; /** Open driveway before the house starts, and how far down its ground is. */ yardW: number; yardH: number };
 
 const ROOF_H = 108;
 
-export function drawHouse(ctx: Ctx, { width, height, roomsX, roomsY, roomsW, roomsH }: HouseFrame) {
+export function drawHouse(ctx: Ctx, { width, height, roomsX: rowX, roomsY, roomsW: rowW, roomsH, yardW, yardH }: HouseFrame) {
+  // The house itself starts where the driveway ends.
+  const roomsX = rowX + yardW;
+  const roomsW = rowW - yardW;
   const random = seeded(24);
   const ground = roomsY + roomsH;
   // Night sky in bands, stars and a moon.
@@ -29,11 +32,16 @@ export function drawHouse(ctx: Ctx, { width, height, roomsX, roomsY, roomsW, roo
   for (let i = 0; i < 70; i += 1) {
     rect(ctx, "#c4d3e8", Math.floor(random() * width), ground + 8 + Math.floor(random() * Math.max(1, height - ground - 8)), 12 + Math.floor(random() * 24), 3);
   }
-  for (const [x, size] of [[roomsX * 0.35, 92], [width - roomsX * 0.35, 112]]) {
-    rect(ctx, "#4a2612", x - 5, ground - 12, 10, 16);
+  // The driveway runs off the left edge.
+  const yard = roomsY + yardH;
+  rect(ctx, "#dfe9f5", 0, yard - 9, rowX, ground - yard + 10);
+  rect(ctx, "#3c404a", 0, yard, rowX, 22);
+  const margin = width - rowX - rowW;
+  for (const [x, size, base] of [[rowX * 0.4, 92, yard - 4], [width - margin * 0.35, 112, ground]]) {
+    rect(ctx, "#4a2612", x - 5, base - 12, 10, 16);
     for (let i = 0; i < size; i += 4) {
       const half = 4 + (i % 32) * 0.55 + i * 0.16;
-      rect(ctx, i % 32 < 6 ? "#dfe9f5" : "#1c4a2c", Math.round(x - half), ground - 10 - size + i, Math.round(half * 2), 4);
+      rect(ctx, i % 32 < 6 ? "#dfe9f5" : "#1c4a2c", Math.round(x - half), base - 10 - size + i, Math.round(half * 2), 4);
     }
   }
 

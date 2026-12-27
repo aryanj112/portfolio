@@ -3206,6 +3206,10 @@ iframe {
   -webkit-tap-highlight-color: transparent;
 }
 
+.nookLabel {
+  cursor: default;
+}
+
 .nook[data-grab="ready"],
 .nook[data-grab="ready"] button {
   cursor: grab;
@@ -3638,6 +3642,15 @@ iframe {
 }
 
 @media (max-width: 680px) {
+  .nookMap span {
+    width: calc(var(--map-w) - 4px);
+    padding: 3px 2px 5px;
+    border-width: 3px;
+    font-size: 1rem;
+    text-align: center;
+    white-space: normal;
+  }
+
   .pageFullScreen .mastheadTop {
     display: flex;
     align-items: center;
