@@ -1,6 +1,7 @@
 "use client";
 
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { CarSound } from "./car-sound";
 import type { Star } from "./concert";
 import { MayorTalk, ParkVideo } from "./mayor-talk";
 import { DriveRadio } from "./drive-radio";
@@ -28,12 +29,14 @@ const CONTROLS = [
   ["F", "next song"],
   ["G", "last song"],
   ["E", "switch station"],
-  ["X", "get out, get in, talk"],
+  ["X", "get out, get in, swim, talk"],
   ["2", "sport or calm, run or walk"],
   ["Esc", "drive home"],
   ["H", "hide this"],
 ];
 const CONTROLS_KEY = "drive-controls-hidden";
+
+const HOPS: Record<Hop, string> = { out: "Get out", in: "Get in", talk: "Talk to Mayor Mamdani", swim: "Swim to Alcatraz", back: "Swim back", skip: "Skip" };
 
 const DIAL_MAX = 220;
 /** The dial sweeps from lower left, over the top, to lower right. */
@@ -60,12 +63,14 @@ function putOn(scene: DriveScene, show: Show) {
 }
 
 /** Mini New York, the highway and San Francisco, full screen, with the car radio on. */
-export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio; onExit: () => void }) {
+export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: MusicAudio; muted: boolean; onExit: () => void }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<DriveScene | null>(null);
   const speedRef = useRef<SVGTextElement>(null);
   const needleRef = useRef<SVGGElement>(null);
+  const soundRef = useRef<CarSound | null>(null);
+  const mutedRef = useRef(muted);
   const starRef = useRef<Star | null>(null);
   const showRef = useRef<{ song: string; show: Show }>({ song: "", show: null });
   const [place, setPlace] = useState<PlaceId>("ny");
@@ -73,6 +78,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
   /** Easy driving and walking, instead of sport mode and running. */
   const [calm, setCalm] = useState(false);
   const [onFoot, setOnFoot] = useState(false);
+  const [swimming, setSwimming] = useState(false);
   const [videoOver, setVideoOver] = useState(false);
   const [talking, setTalking] = useState(false);
   const [crackle, setCrackle] = useState(false);
@@ -120,6 +126,11 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
     scene.onFoot = setOnFoot;
     scene.onTalk = () => setTalking(true);
     scene.onHop = setHop;
+    setSwimming(false);
+    scene.onSwim = setSwimming;
+    scene.onNote = setHint;
+    const sound = new CarSound(car, mutedRef.current);
+    soundRef.current = sound;
     scene.onCrackle = setCrackle;
     scene.onPlace = (next) => {
       setPlace(next);
@@ -147,6 +158,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
     observer.observe(stage);
 
     let last = performance.now();
+    let heard = last;
     const loop = (now: number) => {
       let elapsed = Math.min(Math.max(0, now - last), 250);
       last = now;
@@ -154,6 +166,8 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
         scene.update(Math.min(elapsed, 25));
         elapsed -= 25;
       }
+      sound.update(Math.max(0.001, (now - heard) / 1000), scene.ride);
+      heard = now;
       if (speedRef.current) speedRef.current.textContent = String(scene.speed);
       needleRef.current?.setAttribute("transform", `rotate(${dialAngle(scene.speed)} 60 60)`);
       scene.draw(pixels, buffer.width, buffer.height, 8);
@@ -165,6 +179,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
 
     const press = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      sound.wake();
       const control = KEYS[event.code];
       if (control) {
         event.preventDefault();
@@ -187,6 +202,8 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
       window.removeEventListener("keyup", release);
       window.removeEventListener("blur", letGo);
       sceneRef.current = null;
+      sound.close();
+      soundRef.current = null;
     };
   }, [car]);
 
@@ -194,11 +211,17 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
     if (sceneRef.current) sceneRef.current.calm = calm;
   }, [calm, car]);
 
+  useEffect(() => {
+    mutedRef.current = muted;
+    soundRef.current?.setMuted(muted);
+  }, [muted]);
+
   const hold = (control: Control) => {
     const release = () => sceneRef.current?.keys.delete(control);
     return {
       onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
         event.preventDefault();
+        soundRef.current?.wake();
         event.currentTarget.setPointerCapture(event.pointerId);
         sceneRef.current?.keys.add(control);
         startDriving();
@@ -214,8 +237,9 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
     <div
       ref={stageRef}
       className="nycDrive"
+      data-film={swimming}
       role="application"
-      aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, X to get out of the car or back in around Central Park, H to hide the controls list, Escape to go home."
+      aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, X to get out of the car or back in anywhere, or to swim to Alcatraz from the shore, H to hide the controls list, Escape to go home."
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key === "Escape") onExit();
@@ -302,7 +326,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
       </p>
       {hop && !talking && (
         <button type="button" className="pixelButton nycHop" onPointerDown={(event) => event.preventDefault()} onClick={() => sceneRef.current?.hopOut()}>
-          {hop === "talk" ? "Talk to Mayor Mamdani" : hop === "in" ? "Get in" : "Get out"} <kbd>X</kbd>
+          {HOPS[hop]} <kbd>X</kbd>
         </button>
       )}
       {curtain && (

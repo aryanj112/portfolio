@@ -6,7 +6,11 @@ export type Tex = { w: number; h: number; data: Uint32Array };
 export type Wall = {
   x1: number; y1: number; x2: number; y2: number; z0: number; z1: number;
   tex: Tex; u0: number; u1: number; v0: number; v1: number; light: number;
+  /** How much higher the second end is than the first. */
+  climb?: number;
 };
+/** A flat piece of bridge with nothing under it: a corner, the way across and the way along. `start` is the first row of the drawing. */
+export type Deck = { o: Point; u: Point; v: Point; start: number; tex: Tex[] };
 export type Point = [x: number, y: number, z: number];
 export type Camera = { x: number; y: number; z: number; yaw: number; focal: number; horizon: number };
 export type Beam = { x: number; y: number; angle: number };
@@ -168,15 +172,17 @@ export class Renderer {
     const { w, h, color, cam, theme } = this;
     const skyline = this[theme.skyline];
     const far = pack(theme.far);
-    const horizon = Math.min(h, Math.ceil(cam.horizon) + 1);
-    for (let y = 0; y < horizon; y += 1) {
-      const band = theme.sky[Math.min(theme.sky.length - 1, Math.floor((y / cam.horizon) * theme.sky.length))];
+    // Looking up or down a hill moves the sky too, instead of squeezing it.
+    const horizon = Math.ceil(cam.horizon) + 1;
+    const tallSky = h * 0.45;
+    for (let y = 0; y < Math.min(h, horizon); y += 1) {
+      const band = theme.sky[Math.max(0, Math.min(theme.sky.length - 1, Math.floor(((y - cam.horizon) / tallSky + 1) * theme.sky.length)))];
       color.fill(pack(band), y * w, (y + 1) * w);
     }
     for (let x = 0; x < w; x += 1) {
       const angle = cam.yaw + Math.atan((x - w / 2) / cam.focal);
       const tall = Math.round((skyline[Math.floor((angle / (Math.PI * 2)) * 1024) & 1023] * cam.focal) / 260);
-      for (let y = Math.max(0, horizon - tall); y < horizon; y += 1) color[y * w + x] = far;
+      for (let y = Math.max(0, horizon - tall); y < Math.min(h, horizon); y += 1) color[y * w + x] = far;
     }
   }
 
@@ -201,6 +207,64 @@ export class Renderer {
     }
   }
 
+  /**
+   * Hills: walks outward along every column of the screen and paints whatever part of the slope rises into view.
+   * Level ground at 0 is left for `ground`, which also knows about water. `shade` is how the light falls on a slope.
+   */
+  terrain({ w: gw, h: gh, cells, colors, far }: Ground, beam: Beam, rise: (x: number, y: number) => number, shade: (x: number, y: number) => number) {
+    const { w, h, color, depth, cam, sin, cos } = this;
+    const beamSin = Math.sin(beam.angle);
+    const beamCos = Math.cos(beam.angle);
+    const [hazeR, hazeG, hazeB] = this.theme.haze;
+    for (let x = 0; x < w; x += 1) {
+      const side = (x + 0.5 - w / 2) / cam.focal;
+      const goX = sin + cos * side;
+      const goY = sin * side - cos;
+      let z0 = 8;
+      let h0 = rise(cam.x + goX * z0, cam.y + goY * z0);
+      let top = h;
+      while (z0 < 2000 && top > 0) {
+        const z1 = z0 + Math.max(2.5, z0 * 0.028);
+        const h1 = rise(cam.x + goX * z1, cam.y + goY * z1);
+        const screen = cam.horizon - (cam.focal * (h1 - cam.z)) / z1;
+        const first = Math.max(0, Math.ceil(screen - 0.5));
+        if (first < top) {
+          if (h0 > 0 || h1 > 0) {
+            const slope = (h1 - h0) / (z1 - z0);
+            const fog = haze(z1);
+            const keep = 256 * (1 - fog) * shade(cam.x + goX * z1, cam.y + goY * z1);
+            const [r, g, b] = [hazeR * 256 * fog, hazeG * 256 * fog, hazeB * 256 * fog];
+            const blur = Math.max((z1 - z0) / Math.max(1, top - screen), z1 / cam.focal) / 1.6;
+            const level = blur < 1 ? 0 : blur < 2.5 ? 1 : 2;
+            const size = 1 << level;
+            const small = level ? far[level - 1] : null;
+            const [tw, th] = small ? [small.w, small.h] : [gw, gh];
+            for (let y = top - 1, at = y * w + x; y >= first; y -= 1, at -= w) {
+              // Where this pixel's line of sight meets the slope.
+              const z = Math.max(z0, Math.min(z1, (cam.z - h0 + slope * z0) / ((y + 0.5 - cam.horizon) / cam.focal + slope)));
+              if (depth[at] <= z) continue;
+              const wx = cam.x + goX * z;
+              const wy = cam.y + goY * z;
+              const cell = Math.max(0, Math.min(th - 1, Math.floor(wy / size))) * tw + Math.max(0, Math.min(tw - 1, Math.floor(wx / size)));
+              const pixel = small ? small.data[cell] : colors[cells[cell]];
+              let bright = keep;
+              if (z < 260) {
+                const ahead = (wx - beam.x) * beamSin - (wy - beam.y) * beamCos;
+                const off = Math.abs((wx - beam.x) * beamCos + (wy - beam.y) * beamSin);
+                if (ahead > 12 && ahead < 120 && off < 4 + ahead * 0.3) bright *= ahead < 70 ? 1.45 : 1.2;
+              }
+              color[at] = tint(pixel, bright, r, g, b);
+              depth[at] = z;
+            }
+          }
+          top = first;
+        }
+        z0 = z1;
+        h0 = h1;
+      }
+    }
+  }
+
   ground({ w: gw, h: gh, cells, colors, far, water, stretch }: Ground, beam: Beam) {
     const { w, h, color, depth, cam, sin, cos } = this;
     const beamSin = Math.sin(beam.angle);
@@ -221,6 +285,7 @@ export class Renderer {
       let side = (0.5 - w / 2) * step;
       for (let x = 0, at = y * w; x < w; x += 1, at += 1, side += step) {
         if (depth[at] <= z) continue;
+        let deep = z;
         let wx = cam.x + sin * z + cos * side;
         let wy = cam.y - cos * z + sin * side;
         if (water[cellAt(wx, wy)]) {
@@ -232,11 +297,14 @@ export class Renderer {
             wx += goX;
             wy += goY;
             bank = !water[cellAt(wx, wy)];
+            deep += (z * (deeper - 1)) / 5;
           }
+          // Boats and bridge legs stand in it, so they can be in front.
+          if (depth[at] <= deep) continue;
           if (bank) {
             // The far bank gets in the way first: a stone seawall.
             color[at] = tint((Math.floor(edgeX / 9) + Math.floor(edgeY / 9)) % 2 ? 0xff6f6964 : 0xff7d7670, keep, r, g, b);
-            depth[at] = z;
+            depth[at] = deep;
             continue;
           }
         }
@@ -252,7 +320,74 @@ export class Renderer {
           if (ahead > 12 && ahead < 120 && off < 4 + ahead * 0.3) bright = ahead < 70 ? 370 : 310;
         }
         color[at] = tint(pixel, bright, r, g, b);
-        depth[at] = z;
+        depth[at] = deep;
+      }
+    }
+  }
+
+  /** The road surface of a bridge, seen from above or below. */
+  deck({ o, u, v, start, tex }: Deck, beam: Beam) {
+    const { w, h, color, depth, cam, sin, cos } = this;
+    const { focal, horizon } = cam;
+    const turn = ([x, y, z]: Point): Point => [x * cos + y * sin, -z, x * sin - y * cos];
+    const O = turn([o[0] - cam.x, o[1] - cam.y, o[2] - cam.z]);
+    const [U, V] = [turn(u), turn(v)];
+    const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => O.map((value, i) => value + U[i] * a + V[i] * b));
+    const flat: [number, number][] = [];
+    corners.forEach((a, i) => {
+      const b = corners[(i + 1) % 4];
+      if (a[2] >= NEAR) flat.push([w / 2 + (focal * a[0]) / a[2], horizon + (focal * a[1]) / a[2]]);
+      if (a[2] >= NEAR !== b[2] >= NEAR) {
+        const t = (NEAR - a[2]) / (b[2] - a[2]);
+        flat.push([w / 2 + (focal * (a[0] + (b[0] - a[0]) * t)) / NEAR, horizon + (focal * (a[1] + (b[1] - a[1]) * t)) / NEAR]);
+      }
+    });
+    if (flat.length < 3) return;
+    const cross = (a: Point, b: Point): Point => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const VO = cross(V, O);
+    const det = U[0] * VO[0] + U[1] * VO[1] + U[2] * VO[2];
+    if (Math.abs(det) < 1e-6) return;
+    const [A, B, C] = [VO, cross(O, U), cross(U, V)].map((plane) => plane.map((value) => value / det));
+    const [wide, long] = [Math.hypot(...u), Math.hypot(...v)];
+    // Below the slope the piece lies on, not just below where it starts.
+    const under = cam.z < o[2] + (v[2] * ((cam.x - o[0]) * v[0] + (cam.y - o[1]) * v[1])) / (v[0] * v[0] + v[1] * v[1]);
+    const [beamSin, beamCos] = [Math.sin(beam.angle), Math.cos(beam.angle)];
+    const ys = flat.map(([, y]) => y);
+    const last = Math.min(h - 1, Math.ceil(Math.max(...ys) - 0.5) - 1);
+    for (let y = Math.max(0, Math.ceil(Math.min(...ys) - 0.5)); y <= last; y += 1) {
+      const at = y + 0.5;
+      let [from, to] = [Infinity, -Infinity];
+      for (let i = 0; i < flat.length; i += 1) {
+        const [x1, y1] = flat[i];
+        const [x2, y2] = flat[(i + 1) % flat.length];
+        if (y1 <= at === y2 <= at) continue;
+        const x = x1 + ((at - y1) / (y2 - y1)) * (x2 - x1);
+        from = Math.min(from, x);
+        to = Math.max(to, x);
+      }
+      const sy = (at - horizon) / focal;
+      const end = Math.min(w - 1, Math.ceil(to - 0.5) - 1);
+      for (let x = Math.max(0, Math.ceil(from - 0.5)), cell = y * w + x; x <= end; x += 1, cell += 1) {
+        const sx = (x + 0.5 - w / 2) / focal;
+        const z = 1 / (C[0] * sx + C[1] * sy + C[2]);
+        if (z <= 0 || z >= depth[cell]) continue;
+        const a = (A[0] * sx + A[1] * sy + A[2]) * z;
+        const b = (B[0] * sx + B[1] * sy + B[2]) * z;
+        const fog = haze(z);
+        const blur = (z * z) / (focal * Math.max(6, Math.abs(cam.z - o[2]))) / 2;
+        const level = blur < 1 ? 0 : blur < 2.5 ? 1 : 2;
+        const { w: tw, h: th, data } = tex[level];
+        const size = 1 << level;
+        let bright = 256 * (1 - fog);
+        const [wx, wy] = [o[0] + u[0] * a + v[0] * b, o[1] + u[1] * a + v[1] * b];
+        if (z < 260 && !under) {
+          const ahead = (wx - beam.x) * beamSin - (wy - beam.y) * beamCos;
+          const off = Math.abs((wx - beam.x) * beamCos + (wy - beam.y) * beamSin);
+          if (ahead > 12 && ahead < 120 && off < 4 + ahead * 0.3) bright *= ahead < 70 ? 1.45 : 1.2;
+        }
+        const pixel = under ? (Math.floor((b * long) / 12) % 2 ? 0xff34363e : 0xff292b32) : data[(Math.floor((start + b * long) / size) % th) * tw + Math.min(tw - 1, Math.max(0, Math.floor((a * wide) / size)))];
+        color[cell] = tint(pixel, bright, this.theme.haze[0] * 256 * fog, this.theme.haze[1] * 256 * fog, this.theme.haze[2] * 256 * fog);
+        depth[cell] = z;
       }
     }
   }
@@ -263,15 +398,18 @@ export class Renderer {
     let [bx, bz] = this.toCamera(wall.x2, wall.y2);
     if ((az < NEAR && bz < NEAR) || ax * bz >= bx * az || (az > FAR && bz > FAR)) return;
     let { u0, u1 } = wall;
+    let [up0, up1] = [0, wall.climb ?? 0];
     if (az < NEAR) {
       const t = (NEAR - az) / (bz - az);
       ax += (bx - ax) * t;
       u0 += (u1 - u0) * t;
+      up0 += (up1 - up0) * t;
       az = NEAR;
     } else if (bz < NEAR) {
       const t = (NEAR - bz) / (az - bz);
       bx += (ax - bx) * t;
       u1 += (u0 - u1) * t;
+      up1 += (up0 - up1) * t;
       bz = NEAR;
     }
     const left = w / 2 + (cam.focal * ax) / az;
@@ -284,8 +422,9 @@ export class Renderer {
       const inverse = (1 - t) / az + t / bz;
       const z = 1 / inverse;
       const u = Math.min(tex.w - 1, Math.max(0, Math.floor((((1 - t) * u0) / az + (t * u1) / bz) * z)));
-      const top = cam.horizon - (cam.focal * (wall.z1 - cam.z)) / z;
-      const bottom = cam.horizon - (cam.focal * (wall.z0 - cam.z)) / z;
+      const up = up1 || up0 ? (((1 - t) * up0) / az + (t * up1) / bz) * z : 0;
+      const top = cam.horizon - (cam.focal * (wall.z1 + up - cam.z)) / z;
+      const bottom = cam.horizon - (cam.focal * (wall.z0 + up - cam.z)) / z;
       const step = (v1 - v0) / (bottom - top);
       const fog = haze(z);
       const keep = Math.round(256 * (1 - fog) * wall.light);

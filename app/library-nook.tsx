@@ -706,7 +706,7 @@ export function LibraryNook() {
           ))}
         </div>
       )}
-      {driving && audioRef.current && <NycDrive car={driving} audio={audioRef.current} onExit={driveHome} />}
+      {driving && audioRef.current && <NycDrive car={driving} audio={audioRef.current} muted={muted} onExit={driveHome} />}
       {basement && <Basement audio={basement} muted={muted} onExit={comeUp} />}
       {saying && !mapOpen && !away && (
         <p ref={bubbleRef} className="nookBubble" role="status">

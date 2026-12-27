@@ -2,7 +2,7 @@ import type { Meetup } from "./knicks";
 import { type Ctx, rect, type Rect, seeded } from "./nook-pixels";
 import { type Art, drawPerson, makeCanvas, render } from "./nyc-art";
 import type { TrafficId } from "./nyc-cars";
-import type { Ground, Point, Tex, Theme, Wall } from "./nyc-render";
+import type { Deck, Ground, Point, Tex, Theme, Wall } from "./nyc-render";
 import { toTex } from "./nyc-render";
 
 /** What every place you can drive in is made of, and the tools for building one. */
@@ -35,6 +35,15 @@ export type World = {
   /** Solids tall enough to block the camera. */
   buildings: Rect[];
   cables: { points: Point[]; color: number }[];
+  /** Height of the ground, in a place with hills. */
+  rise?: (x: number, y: number) => number;
+  /** The same without the bridges, which have air under them. */
+  land?: (x: number, y: number) => number;
+  decks?: Deck[];
+  /** An island to swim to: where to look at it from, and where he climbs out. */
+  swim?: { name: string; shore: Rect; x: number; y: number; landing: { x: number; y: number } };
+  /** How bright a slope is, from which way it faces. */
+  shade?: (x: number, y: number) => number;
   isRoad: (x: number, y: number) => boolean;
   /** Get out and walk here. */
   park?: Rect;
@@ -226,16 +235,21 @@ type Plan = {
   roof?: Art;
   /** Distance to the avenue that cuts through the grid, which buildings make way for. */
   toDiagonal: (x: number, y: number) => number;
+  /** Height of the ground, if it isn't flat. */
+  rise?: (x: number, y: number) => number;
+  /** What shows below a building on a slope. */
+  footing?: Art;
+  /** Windows that stick out of the small houses: where on the front, from floor to roof. */
+  bay?: (w: number, h: number) => { from: number; to: number; top: number; bottom: number };
 };
 
-export function createBuilder({ seed, heights, building, tree, roof, toDiagonal }: Plan) {
+export function createBuilder({ seed, heights, building, tree, roof, toDiagonal, rise = () => 0, footing, bay }: Plan) {
   const walls: Wall[] = [];
   const cutouts: Cutout[] = [];
   const solids: Rect[] = [];
   const buildings: Rect[] = [];
   const random = seeded(seed);
 
-  /** Four walls around a footprint whose south edge is `front`. */
   const railSkin = whole(toTex(render(railing)));
   /** A railing along the water, open wherever a gap (a bridge) comes through. */
   const rail = (points: [number, number][], gaps: Rect[] = []) => {
@@ -251,8 +265,12 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
       }
     }
   };
-  const box = (x: number, front: number, w: number, d: number, z0: number, z1: number, face: Skin, side: Skin) => {
+  /** How high the ground is under whatever is being built. */
+  let base = 0;
+  /** Four walls around a footprint whose south edge is `front`. */
+  const box = (x: number, front: number, w: number, d: number, low: number, high: number, face: Skin, side: Skin) => {
     const back = front - d;
+    const [z0, z1] = [low + base, high + base];
     walls.push(
       { x1: x, y1: front, x2: x + w, y2: front, z0, z1, light: 1, ...face },
       { x1: x + w, y1: back, x2: x, y2: back, z0, z1, light: 0.9, ...face },
@@ -281,7 +299,7 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
   const planted: { x: number; y: number }[] = [];
   const plant = (x: number, y: number, tex = treeTex) => {
     planted.push({ x, y });
-    cutouts.push({ x, y, z: 0, tex });
+    cutouts.push({ x, y, z: rise(x, y), tex });
     solids.push({ x: x - 3, y: y - 3, w: 6, h: 6 });
   };
   const footprint = (x: number, front: number, w: number) => {
@@ -292,6 +310,41 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
   const inTheWay = (x: number, front: number, w: number) => {
     for (let dx = 0; dx <= w; dx += w / 4) for (let dy = 0; dy <= LOT; dy += LOT / 4) if (toDiagonal(x + dx, front - dy) < 30) return true;
     return false;
+  };
+
+  const footingSkin = footing && whole(toTex(render(footing)));
+  /** Levels the ground for a building: it sits partway up the slope, on a concrete base that reaches down to the street. */
+  const settle = (x: number, front: number, w: number) => {
+    const corners = [rise(x, front), rise(x + w, front), rise(x, front - LOT), rise(x + w, front - LOT)];
+    const [low, high] = [Math.min(...corners), Math.max(...corners)];
+    base = 0;
+    if (high - low < 0.5 || !footingSkin) {
+      base = high;
+      return;
+    }
+    const level = low + (high - low) * 0.7;
+    const skin = { ...footingSkin, v1: Math.min(footingSkin.v1, level - low + 3) };
+    box(x, front, w, LOT, low - 3, level, { ...skin, u1: Math.min(skin.u1, w) }, { ...skin, u1: Math.min(skin.u1, LOT) });
+    base = level;
+  };
+
+  /** Bay windows on the front and back of a house, sticking out over the sidewalk. */
+  const addBay = (x: number, front: number, w: number, h: number, face: Skin) => {
+    if (!bay) return;
+    const { from, to, top, bottom } = bay(w, h);
+    const [z0, z1, out] = [h - bottom + base, h - top + base, 5];
+    const [v0, v1] = [top, bottom];
+    for (const [y, way] of [[front, 1], [front - LOT, -1]] as const) {
+      // Seen from the back, the drawing runs the other way.
+      const [a, b] = way > 0 ? [x + from, x + to] : [x + w - from, x + w - to];
+      const near = y + way * out;
+      const inset = way * 3;
+      walls.push(
+        { x1: a + inset, y1: near, x2: b - inset, y2: near, z0, z1, light: way > 0 ? 1.04 : 0.94, ...face, u0: from + 3, u1: to - 3, v0, v1 },
+        { x1: a, y1: y, x2: a + inset, y2: near, z0, z1, light: 0.72, ...face, u0: from, u1: from + 5, v0, v1 },
+        { x1: b - inset, y1: near, x2: b, y2: y, z0, z1, light: 0.86, ...face, u0: to - 5, u1: to, v0, v1 },
+      );
+    }
   };
 
   /** Fill a stretch of a block with ordinary buildings, shoulder to shoulder. */
@@ -307,6 +360,7 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
         // The diagonal leaves little triangles; they get a tree.
         if (toDiagonal(x + w / 2, front - 26) > 40) plant(x + w / 2, front - 26);
       } else {
+        settle(x, front, w);
         if (h > 120) {
           // Skyscrapers step back on the way up.
           const step = Math.round(h * 0.42);
@@ -314,6 +368,8 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
           box(x, front, w, LOT, 0, h - step, { ...face, v0: step }, { ...side, v0: step });
           box(x + 5, front - 5, w - 10, LOT - 10, h - step, h, trim(face), trim(side));
         } else box(x, front, w, LOT, 0, h, face, side);
+        if (style === "low") addBay(x, front, w, h, face);
+        base = 0;
         footprint(x, front, w);
         if (roofTex && top > 0.72 && h < 120) cutouts.push({ x: x + w / 2, y: front - 14, z: h - 5, tex: roofTex });
       }
@@ -335,7 +391,8 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
       }
       return [l, r];
     };
-    const base = Math.min(LOT, w);
+    settle(x, front, w);
+    const thick = Math.min(LOT, w);
     let y = 0;
     while (y < h) {
       let [l, r] = span(y);
@@ -348,12 +405,13 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
           l = Math.min(l, nl);
           r = Math.max(r, nr);
         }
-        const d = Math.max(2, Math.round((base * (r - l)) / w));
+        const d = Math.max(2, Math.round((thick * (r - l)) / w));
         const rows = { tex, v0: y, v1: end };
-        box(x + l, front - (base - d) / 2, r - l, d, (h - end) * rise, (h - y) * rise, { ...rows, u0: l, u1: r }, { ...rows, u0: l, u1: l + Math.min(d, r - l) });
+        box(x + l, front - (thick - d) / 2, r - l, d, (h - end) * rise, (h - y) * rise, { ...rows, u0: l, u1: r }, { ...rows, u0: l, u1: l + Math.min(d, r - l) });
       }
       y = end;
     }
+    base = 0;
     footprint(x, front, w);
     return { tex, canvas };
   };
@@ -365,15 +423,18 @@ export function createBuilder({ seed, heights, building, tree, roof, toDiagonal 
     const [a, b] = side === "west" ? [y - half, y + half] : [y + half, y - half];
     const tall = Math.round((half * 1.5 * front.tex.h) / front.tex.w);
     const inset = (b - a) / 8;
+    base = rise(x, y);
+    const low = 34 + base;
     walls.push(
-      { x1: x, y1: a + inset, x2: x, y2: b - inset, z0: 34, z1: 34 + tall, light: 1, ...front },
-      { x1: x, y1: b - inset, x2: x, y2: a + inset, z0: 34, z1: 34 + tall, light: 0.7, ...steel },
+      { x1: x, y1: a + inset, x2: x, y2: b - inset, z0: low, z1: low + tall, light: 1, ...front },
+      { x1: x, y1: b - inset, x2: x, y2: a + inset, z0: low, z1: low + tall, light: 0.7, ...steel },
     );
     for (const pole of [y - half - 2, y + half]) {
       box(x + 0.5, pole + 2, 2, 2, 0, 38 + tall, steel, steel);
       solids.push({ x, y: pole, w: 3, h: 2 });
     }
     box(x + 0.5, y + half + 2, 2, half * 2 + 4, 36 + tall, 38 + tall, steel, steel);
+    base = 0;
   };
 
   return { walls, cutouts, solids, buildings, random, box, rail, row, tower, plant, planted, gantry };

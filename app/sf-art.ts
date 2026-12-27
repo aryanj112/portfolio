@@ -1,8 +1,42 @@
 import { disc, rect, seeded, shape } from "./nook-pixels";
+import { writeText } from "./drive-world";
 import { type Art, columns, makeCanvas, type Paint, render, windows } from "./nyc-art";
 
 /** Drawings for San Francisco and the road there. */
 const GLASS = "#33435c";
+
+/** The bay window of a row house: how far across it goes and which rows it covers. */
+export function houseBay(w: number, h: number) {
+  const wide = Math.min(22, w - 12);
+  const from = Math.round((w - wide) / 2) - 1;
+  const floors = Math.max(1, Math.ceil((h - 63) / 21));
+  return { from, to: from + wide + 2, top: 14, bottom: 14 + floors * 21 };
+}
+
+/** Concrete under a house on a slope. */
+export const footing: Art = {
+  w: 58,
+  h: 60,
+  draw: (r) => {
+    r("#a39a8c", 0, 0, 58, 60);
+    r("#c2b9aa", 0, 0, 58, 2);
+    for (let y = 9; y < 60; y += 10) r("#8f8678", 0, y, 58, 1);
+    for (let x = 14; x < 58; x += 15) r("#968d7f", x, 2, 1, 58);
+  },
+};
+
+/** The round, clipped trees along the sidewalks. */
+export const streetTree: Art = {
+  w: 22,
+  h: 36,
+  draw: (r, ctx) => {
+    r("#6b5140", 10, 18, 2, 18);
+    disc(ctx, "#35603a", 11, 11, 10);
+    disc(ctx, "#4a7c48", 9, 9, 7);
+    disc(ctx, "#64975a", 7, 6, 3);
+    for (const [x, y] of [[14, 14], [5, 14], [16, 8], [11, 17]]) r("#2a4f30", x, y, 2, 1);
+  },
+};
 
 /** Painted wooden row houses with bay windows, a garage and front steps. */
 export function rowHouse(w: number, h: number, seed: number): Art {
@@ -13,13 +47,27 @@ export function rowHouse(w: number, h: number, seed: number): Art {
       const random = seeded(seed);
       random();
       const [wall, trim, accent] = [
-        ["#e8c6a0", "#fbf3e2", "#b0603c"], ["#9cc4cf", "#f7f4ea", "#3f6f86"], ["#e9a99c", "#fdf2e8", "#a04a4a"],
-        ["#b7cf9d", "#f8f5e6", "#5c7f45"], ["#e6d58c", "#fbf6e4", "#a8842c"], ["#b9a9d0", "#f6f1f7", "#6a548e"], ["#e3e0d6", "#ffffff", "#7a8794"],
-      ][Math.floor(random() * 7)];
+        ["#dcc3a4", "#f6eedf", "#96573d"], ["#a3bcc2", "#f2efe6", "#4a6b7a"], ["#d8aa9c", "#f8ede2", "#8c4a45"], ["#aebd9d", "#f3f0e2", "#5f7550"],
+        ["#dccb93", "#f7f1de", "#94773a"], ["#aca3bd", "#f1edf2", "#62557c"], ["#dedacf", "#fbfaf5", "#6f7a86"], ["#c9c4b8", "#f4f1e8", "#7b4a3a"],
+        ["#8d9aa3", "#eef0ee", "#3c4a56"], ["#efe8d8", "#ffffff", "#a88a5c"],
+      ][Math.floor(random() * 10)];
       r(wall, 0, 6, w, h - 6);
+      // Clapboards, and a little grime toward the street.
+      for (let y = 12; y < h - 22; y += 3) r("rgba(70,50,40,0.09)", 0, y, w, 1);
+      r("rgba(70,50,40,0.10)", 0, h - 30, w, 30);
+      // Heavy cornice on brackets, with its shadow.
       r(accent, 0, 3, w, 5);
-      r(trim, 0, 2, w, 2);
-      for (let x = 2; x < w - 2; x += 5) r(trim, x, 8, 2, 3);
+      r(trim, 0, 0, w, 3);
+      r("rgba(50,35,40,0.3)", 0, 11, w, 2);
+      for (let x = 2; x < w - 2; x += 5) r(trim, x, 7, 2, 5);
+      // Narrow windows beside the bay.
+      for (let y = 17; y + 22 < h - 24; y += 21) {
+        for (const x of w > 40 ? [3, w - 8] : []) {
+          r(trim, x - 1, y - 1, 7, 15);
+          r(random() < 0.25 ? "#ffdf9a" : GLASS, x, y, 5, 12);
+          r(trim, x, y + 6, 5, 1);
+        }
+      }
       // A bay window on every floor.
       const bay = Math.min(22, w - 12);
       const left = Math.round((w - bay) / 2);
@@ -30,6 +78,10 @@ export function rowHouse(w: number, h: number, seed: number): Art {
         r(lit, left + 1, y + 3, 4, 11);
         r(lit, left + 7, y + 3, bay - 14, 11);
         r(lit, left + bay - 5, y + 3, 4, 11);
+        // Sashes, a glint of sunset and the sill's shadow.
+        r(trim, left + 1, y + 8, bay - 2, 1);
+        if (lit === GLASS) r("#c98f86", left + 8, y + 4, 3, 3);
+        r("rgba(50,35,40,0.25)", left - 1, y + 18, bay + 2, 1);
       }
       // Garage and front door.
       r(trim, 3, h - 21, w - 18, 21);
@@ -343,6 +395,66 @@ export const sfLandmarks: { name: string; art: Art; column: number; row: number;
   { name: "Sutro Tower", art: sutro, column: 2, row: 10, x: 52 },
 ];
 export const greenhouse = conservatory;
+
+/** The prison on top of the island. The doors are shut for now. */
+export const cellhouse: Art = {
+  w: 118,
+  h: 36,
+  draw: (r) => {
+    r("#d9d0bd", 0, 4, 118, 32);
+    r("#c2b8a3", 0, 2, 118, 4);
+    r("#efe8d8", 0, 2, 118, 1);
+    for (let x = 6; x < 112; x += 9) {
+      if (x > 46 && x < 68) continue;
+      r("#3b3f4a", x, 9, 5, 15);
+      for (const bar of [1, 3]) r("#8d8f94", x + bar, 9, 1, 15);
+      r("#b3a993", x, 24, 5, 1);
+    }
+    // Rust and salt running down the walls.
+    for (const x of [14, 33, 78, 101]) r("rgba(120,74,48,0.35)", x, 25, 2, 9);
+    r("#c2b8a3", 46, 6, 26, 30);
+    r("#8d8f94", 49, 11, 20, 3);
+    r("#5a3a2a", 52, 18, 14, 18);
+    r("#3a241a", 58, 18, 2, 18);
+    r("#d9a43a", 56, 27, 1, 2);
+    r("#d9a43a", 61, 27, 1, 2);
+  },
+};
+export const beacon: Art = {
+  w: 14,
+  h: 66,
+  draw: (r) => {
+    r("#ece6d8", 4, 12, 6, 54);
+    r("#c9c1af", 8, 12, 2, 54);
+    r("#4b4a55", 2, 10, 10, 2);
+    r("#ffef9a", 4, 3, 6, 7);
+    r("#4b4a55", 3, 1, 8, 2);
+    for (const y of [24, 40]) r("#3b3f4a", 6, y, 2, 4);
+  },
+};
+export const waterTower: Art = {
+  w: 26,
+  h: 50,
+  draw: (r) => {
+    r("#b9b2a2", 3, 2, 20, 17);
+    r("#8f8878", 18, 2, 5, 17);
+    r("#d8d2c4", 3, 1, 20, 2);
+    r("#a8442a", 5, 8, 13, 2);
+    for (const x of [4, 12, 20]) r("#6b6257", x, 19, 2, 31);
+    for (const y of [28, 39]) r("#6b6257", 4, y, 18, 1);
+  },
+};
+export const islandSign: Art = {
+  w: 44,
+  h: 26,
+  draw: (r, ctx) => {
+    r("#5a4030", 5, 10, 3, 16);
+    r("#5a4030", 36, 10, 3, 16);
+    r("#f4efe4", 0, 0, 44, 16);
+    r("#2f4a5c", 1, 1, 42, 14);
+    writeText(ctx, "#f4efe4", "ALCATRAZ", 6, 5);
+  },
+};
 
 export const alcatraz: Art = {
   w: 170,

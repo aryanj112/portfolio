@@ -4,7 +4,7 @@ import { type Renderer, type Tex, toTex } from "./nyc-render";
 
 /** What is in the sky: two Comets doing stunts, or Santa on his way. */
 export type SkyAct = "duo" | "santa" | null;
-type Car = { x: number; y: number; yaw: number };
+type Car = { x: number; y: number; yaw: number; z?: number };
 type Pilot = { x: number; y: number; z: number; vx: number; vy: number; vz: number; roll: number };
 type Spark = { x: number; y: number; z: number; age: number; who: number };
 
@@ -110,8 +110,8 @@ export class SkyShow {
       const past = dx * Math.sin(this.stage.yaw) - dy * Math.cos(this.stage.yaw);
       if (past > 170 || past < -260 || Math.abs(dx * Math.cos(this.stage.yaw) + dy * Math.sin(this.stage.yaw)) > 140) this.stage = null;
     }
-    this.stage ??= { x: car.x, y: car.y, yaw: Math.round(car.yaw / (Math.PI / 2)) * (Math.PI / 2) };
-    const { x, y, yaw } = this.stage;
+    this.stage ??= { x: car.x, y: car.y, z: car.z, yaw: Math.round(car.yaw / (Math.PI / 2)) * (Math.PI / 2) };
+    const { x, y, yaw, z = 0 } = this.stage;
     const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
     if (!this.pilots.length) {
       this.pilots = [-1, 1].map((side) => ({ x: x - sin * 160 + cos * side * 60, y: y + cos * 160 + sin * side * 60, z: 120, vx: 0, vy: 0, vz: 0, roll: 0 }));
@@ -124,7 +124,7 @@ export class SkyShow {
       const pull = Math.min(1, dt * 9);
       pilot.vx += ((goalX - pilot.x) * 6 - pilot.vx) * pull;
       pilot.vy += ((goalY - pilot.y) * 6 - pilot.vy) * pull;
-      pilot.vz += ((goal.z - pilot.z) * 6 - pilot.vz) * pull;
+      pilot.vz += ((goal.z + z - pilot.z) * 6 - pilot.vz) * pull;
       pilot.x += pilot.vx * dt;
       pilot.y += pilot.vy * dt;
       pilot.z += pilot.vz * dt;

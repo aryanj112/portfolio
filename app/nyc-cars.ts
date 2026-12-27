@@ -126,17 +126,22 @@ export function drawBlocks(renderer: Renderer, blocks: Block[], { x, y, z, angle
   for (const part of blocks) paintBlock(renderer, part, at);
 }
 
+/** How a car sits on a hill: how high, and how steep the ground is to the front and to the right. */
+export type Stance = { z: number; pitch: number; bank: number };
+const LEVEL: Stance = { z: 0, pitch: 0, bank: 0 };
+
 /** `squash` goes from 0 to 1, a pancake. */
-export function drawCar3d(renderer: Renderer, id: CarId | TrafficId, x: number, y: number, angle: number, roll = 0, squash = 0) {
+export function drawCar3d(renderer: Renderer, id: CarId | TrafficId, x: number, y: number, angle: number, roll = 0, squash = 0, { z, pitch, bank }: Stance = LEVEL) {
   const sin = Math.sin(angle);
   const cos = Math.cos(angle);
   const wide = 1 + squash * 0.35;
   const tall = 1 - squash * 0.72;
-  const at = (px: number, py: number, pz: number): Point => [
-    x + (px * cos + py * sin) * wide,
-    y + (px * sin - py * cos) * wide,
-    Math.max(0, pz * tall + (pz > 1 ? px * roll : 0)),
-  ];
+  const at = (px: number, py: number, pz: number): Point => {
+    const up = Math.max(0, pz * tall + (pz > 1 ? px * roll : 0));
+    // Tipped with the hill, so the roof leans away from the slope.
+    const [right, ahead] = [px - up * bank, py - up * pitch];
+    return [x + (right * cos + ahead * sin) * wide, y + (right * sin - ahead * cos) * wide, z + up + py * pitch + px * bank];
+  };
   for (const part of MODELS[id]) paintBlock(renderer, part, at);
 }
 
@@ -154,9 +159,12 @@ function paintBlock(renderer: Renderer, { x: [x0, x1], y: [y0, y1], z: [z0, z1],
   renderer.face([h, g, f, e], color, light(1.12));
 }
 
-export function drawShadow3d(renderer: Renderer, x: number, y: number, angle: number, half = 15) {
+export function drawShadow3d(renderer: Renderer, x: number, y: number, angle: number, half = 15, rise: (x: number, y: number) => number = () => 0) {
   const sin = Math.sin(angle);
   const cos = Math.cos(angle);
-  const at = (px: number, py: number): Point => [x + px * cos + py * sin, y + px * sin - py * cos, 0];
+  const at = (px: number, py: number): Point => {
+    const [wx, wy] = [x + px * cos + py * sin, y + px * sin - py * cos];
+    return [wx, wy, rise(wx, wy)];
+  };
   renderer.face([at(-8, half), at(8, half), at(8, -half), at(-8, -half)], [0, 0, 0], 1, true);
 }

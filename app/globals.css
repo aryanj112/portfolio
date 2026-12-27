@@ -3414,6 +3414,11 @@ iframe {
   }
 }
 
+/* Nothing over the picture while he swims. */
+.nycDrive[data-film="true"] :is(.nycControls, .nycPod, .nycPedals, .nycMode, .nycHint, .nycStreet, .nycSpot, .nycCurtain) {
+  display: none;
+}
+
 /* The Knicks video, a little see-through over the park. */
 .nycVideo {
   position: absolute;

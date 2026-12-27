@@ -4,9 +4,10 @@ import {
 } from "./drive-world";
 import { type Ctx, disc, rect, type Rect, seeded, shape } from "./nook-pixels";
 import { cityBuilding, makeCanvas, render, streetlight } from "./nyc-art";
-import { buildGround, type Theme, rowOf, type Stretch, toTex, WATER_DROP } from "./nyc-render";
+import { buildGround, type Deck, type Theme, rowOf, type Stretch, toTex, WATER_DROP } from "./nyc-render";
 import { buildTunnel, TUNNEL, tunnelHalf } from "./golden-tunnel";
-import { alcatraz, bayGate, cypress, flowers, farSanFrancisco, goldenGate, greenhouse, hill, paint, palm, redwood, rowHouse, sailboat, sfLandmarks } from "./sf-art";
+import { makeHills } from "./sf-hills";
+import { bayGate, beacon, cellhouse, cypress, flowers, farSanFrancisco, footing, goldenGate, greenhouse, hill, houseBay, islandSign, paint, palm, redwood, rowHouse, sailboat, sfLandmarks, streetTree, waterTower } from "./sf-art";
 
 /**
  * San Francisco, shrunk: the Golden Gate at the top, the Bay Bridge coming in from the right, Golden Gate Park on the
@@ -26,8 +27,8 @@ const AVENUE_NAMES = ["Great Hwy", "19th Ave", "Presidio Blvd", "Divisadero St",
 const STREET_NAMES = ["Jefferson St", "Bay St", "Broadway", "California St", "Geary St", "Turk St", "Grove St", "Fulton St", "Haight St", "16th St", "18th St", "24th St", "Cesar Chavez St"];
 
 const inPark = (row: number, column: number) => (row === 7 || row === 8) && column <= 3;
-/** Blocks that are grass and trees: the Presidio, Alamo Square and Union Square. */
-const GREEN = [[1, 0], [2, 0], [1, 1], [2, 1], [4, 7], [7, 4]];
+/** Blocks that are grass and trees: the Presidio, Alamo Square, Union Square and Twin Peaks. */
+const GREEN = [[1, 0], [2, 0], [1, 1], [2, 1], [4, 7], [7, 4], [2, 9], [1, 10]];
 const isGreen = (row: number, column: number) => GREEN.some(([c, r]) => c === column && r === row);
 const LOMBARD = { column: 5, row: 1 };
 const hasBlock = (row: number, column: number) => row >= 0 && row < ROWS && column >= 0 && column < COLUMNS && (row > 0 || (column > 0 && column < 8));
@@ -49,18 +50,32 @@ const OUTLINE = [
   { y: 1120, left: 406, right: 2322 },
   { y: WORLD_H, left: 406, right: 2322 },
 ];
-const GOLDEN = { x: AVENUES[2], north: 232, south: 890, towers: [420, 720] as [number, number] };
+const GOLDEN = { x: AVENUES[2], north: 232, south: 890, high: 64 };
 const MARIN: Rect = { x: 560, y: 0, w: 720, h: GOLDEN.north };
-/** The bridge goes on for miles: the drawing's plain stretch of deck and water repeats, and Marin sits at the far end. */
-const STRETCH: Stretch = { from: 400, length: 18200, loop: 280 };
+/** The bridge is longer than the drawing: a plain stretch of water repeats, and Marin sits at the far end. Under 30 seconds in the slowest car. */
+const STRETCH: Stretch = { from: 240, length: 2350, loop: 150 };
 const NORTH = GOLDEN.north - STRETCH.length;
 /** Where the tunnel comes out in the Marin hills, on the drawing. */
 const MOUTH = 150;
 const SEAM = MOUTH - STRETCH.length - TUNNEL.to;
 /** The local station comes in clear once the car is this far along the bridge. */
-const CLEAR = NORTH + 2300;
-const BAY = { y: STREETS[4], shore: 2322, towers: [2600, 2900] as [number, number] };
-const ROCK = { x: 1790, y: 560 };
+const CLEAR = NORTH + 1000;
+/** Two hanging bridges in a row with a block of concrete between them, like the real one. It runs on past the edge of the map. */
+const BAY = { y: STREETS[4], shore: 2322, end: 4440, high: 56, towers: [2700, 3060, 3740, 4100], middle: 3400 };
+/** Alcatraz: an oval of rock, steep at the edges and flat on top. */
+const ROCK = { x: 1790, y: 570, rx: 125, ry: 78, high: 24, dock: { x: 1812, y: 638 } };
+const outOnRock = (x: number, y: number) => Math.hypot((x - ROCK.x) / ROCK.rx, (y - ROCK.y) / ROCK.ry);
+
+/** Bridges climb from the shore, then level off high over the water. */
+const slope = (t: number) => {
+  const at = Math.max(0, Math.min(1, t));
+  return at * at * (3 - 2 * at);
+};
+const RAMP = 420;
+const goldenDeck = (y: number) => GOLDEN.high * Math.min(slope((GOLDEN.south - y) / RAMP), slope((y - NORTH) / RAMP));
+const bayDeck = (x: number) => BAY.high * slope((x - BAY.shore) / 350);
+/** How far the deck reaches either side of the road. */
+const EDGE = 8;
 
 function contain(x: number, worldY: number): [number, number] {
   const y = rowOf(STRETCH, worldY);
@@ -71,9 +86,15 @@ function contain(x: number, worldY: number): [number, number] {
     return [clamp(x, middle(GOLDEN.x) - half, middle(GOLDEN.x) + half), 0];
   }
   if (y < GOLDEN.north && !(onBridge && y > GOLDEN.north - 30)) return [clamp(x, MARIN.x + 14, MARIN.x + MARIN.w - 14), clamp(y, 40, GOLDEN.north - 8)];
+  const out = outOnRock(x, worldY);
+  if (out < 1.4) {
+    // Around the edge of Alcatraz.
+    const pull = Math.min(0, 0.93 / Math.max(0.01, out) - 1);
+    return [(x - ROCK.x) * pull, (y - ROCK.y) * pull];
+  }
   if (y < GOLDEN.south + 6) {
     if (onBridge) return [clamp(x, GOLDEN.x + 6, GOLDEN.x + ROAD - 6), 0];
-    return [0, (y < 560 ? GOLDEN.north - 10 : GOLDEN.south + 6) - y];
+    return [0, (y < 400 ? GOLDEN.north - 10 : GOLDEN.south + 6) - y];
   }
   if (x > BAY.shore - 14 && y > BAY.y - 14 && y < BAY.y + ROAD + 14) return [clamp(x, 0, WORLD_W - 8), clamp(y, BAY.y + 6, BAY.y + ROAD - 6)];
   const { left, right } = shoreAt(OUTLINE, y);
@@ -82,6 +103,18 @@ function contain(x: number, worldY: number): [number, number] {
 
 const park: Rect = { x: blockX(0), y: blockY(7), w: BLOCK_W * 4 + ROAD * 3, h: BLOCK_H * 2 + ROAD };
 const LAKE = { x: park.x + 390, y: park.y + 144, r: 42 };
+const hills = makeHills({ avenues: AVENUES, streets: STREETS }, LAKE);
+const land = (x: number, y: number) => {
+  if (y >= STREETS[0]) return hills(x, y);
+  const out = outOnRock(x, y);
+  return out < 1 ? ROCK.high * slope((1 - out) / 0.45) + 0.01 : 0;
+};
+const rise = (x: number, y: number) => {
+  if (y < GOLDEN.south) return y > NORTH && Math.abs(x - middle(GOLDEN.x)) < ROAD / 2 + EDGE ? goldenDeck(y) : land(x, y);
+  return x > BAY.shore && Math.abs(y - middle(BAY.y)) < ROAD / 2 + EDGE ? bayDeck(x) : land(x, y);
+};
+/** The sun is going down in the west, so slopes that face it glow and the others are in shade. */
+const shade = (x: number, y: number) => Math.max(0.6, Math.min(1.4, 1 + (land(x + 5, y) - land(x - 5, y)) * 0.075 - (land(x, y + 5) - land(x, y - 5)) * 0.03));
 const parkPaths: (Rect & { name: string })[] = [
   { x: park.x, y: park.y + 50, w: park.w, h: 30, name: "JFK Drive" },
   { x: park.x, y: park.y + 210, w: park.w, h: 30, name: "MLK Drive" },
@@ -147,10 +180,20 @@ function drawGround(ctx: Ctx, roads: Rect[], top: number, height: number) {
       if (isGreen(row, column) || (column === LOMBARD.column && row === LOMBARD.row)) grass(x + 4, y + 4, BLOCK_W - 8, BLOCK_H - 8);
     }
   }
-  r("#8a5a4a", GOLDEN.x - 8, GOLDEN.north - 4, ROAD + 16, GOLDEN.south - GOLDEN.north + 8);
-  r("#8d949e", BAY.shore - 6, BAY.y - 8, WORLD_W - BAY.shore + 6, ROAD + 16);
+  // Alcatraz: rock around the edge, weeds on top, and a path up from the landing.
+  for (let y = ROCK.y - ROCK.ry; y < ROCK.y + ROCK.ry; y += 1) {
+    const half = Math.round(ROCK.rx * Math.sqrt(1 - ((y + 0.5 - ROCK.y) / ROCK.ry) ** 2));
+    r("#7a6f60", ROCK.x - half, y, half * 2, 1);
+    const top = Math.round(ROCK.rx * 0.72 * Math.sqrt(Math.max(0, 1 - ((y + 0.5 - ROCK.y) / (ROCK.ry * 0.72)) ** 2)));
+    if (top) r("#6f8a4c", ROCK.x - top, y, top * 2, 1);
+    for (let i = 0; i < 9; i += 1) r(random() > 0.5 ? "#93866f" : "#5f564a", ROCK.x - half + Math.floor(random() * Math.max(1, half * 2 - 8)), y, 3 + Math.floor(random() * 5), 1);
+  }
+  r("#a39d94", ROCK.x - 66, ROCK.y + 28, 132, 12);
+  r("#a39d94", ROCK.dock.x - 7, ROCK.y + 30, 14, 46);
 
-  for (const { x, y, w, h } of roads) {
+  const dry = [{ x: GOLDEN.x, y: 0, w: ROAD, h: GOLDEN.north }, { x: GOLDEN.x, y: GOLDEN.south - 6, w: ROAD, h: STREETS[0] - GOLDEN.south + 6 }];
+  // The bridges have decks of their own.
+  for (const { x, y, w, h } of roads.flatMap((road) => (road.x === GOLDEN.x && road.y === 0 ? dry : road.y === BAY.y && road.x === AVENUES[COLUMNS] ? { ...road, w: BAY.shore + 4 - road.x } : road))) {
     r("#50525c", x, y, w, h);
     for (let i = 0; i < (w * h) / 130; i += 1) r(random() > 0.4 ? "#5a5d68" : "#464852", x + Math.floor(random() * (w - 4)), y + Math.floor(random() * (h - 1)), 3, 1);
     const tall = h > w;
@@ -243,7 +286,7 @@ function drawMini() {
   for (const [column, row] of GREEN) r("#5c8a48", { x: blockX(column), y: blockY(row), w: BLOCK_W, h: BLOCK_H });
   r("#d1492e", { x: GOLDEN.x, y: GOLDEN.north, w: ROAD, h: GOLDEN.south - GOLDEN.north });
   r("#e8e4da", { x: BAY.shore, y: BAY.y, w: WORLD_W - BAY.shore, h: ROAD });
-  r("#8f8878", { x: ROCK.x - 60, y: ROCK.y, w: 120, h: 40 });
+  r("#8f8878", { x: ROCK.x - ROCK.rx, y: ROCK.y - 46, w: ROCK.rx * 2, h: 92 });
   const [[ax, ay], [bx, by], [cx, cy]] = MARKET;
   for (let t = 0; t < 1; t += 0.03) {
     r("#7d7668", { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, w: 1, h: 1 });
@@ -260,6 +303,28 @@ export const GOLDEN_HOUR: Theme = {
   skyline: "hills",
 };
 
+/** A piece of bridge road to lay end to end, and two smaller copies for far away. */
+function deckArt(edge: string) {
+  const [w, h] = [ROAD + EDGE * 2, 280];
+  const canvas = makeCanvas(w, h);
+  const ctx = canvas.getContext("2d")!;
+  const random = seeded(1937);
+  rect(ctx, edge, 0, 0, w, h);
+  rect(ctx, "#b5b0a8", 2, 0, EDGE - 2, h);
+  rect(ctx, "#b5b0a8", w - EDGE, 0, EDGE - 2, h);
+  rect(ctx, "#50525c", EDGE, 0, ROAD, h);
+  for (let i = 0; i < 90; i += 1) rect(ctx, random() > 0.4 ? "#5a5d68" : "#464852", EDGE + Math.floor(random() * (ROAD - 4)), Math.floor(random() * h), 3, 1);
+  for (let y = 0; y < h; y += 14) rect(ctx, "#e6bf52", w / 2 - 1, y, 2, 8);
+  for (const x of [EDGE + 2, w - EDGE - 3]) rect(ctx, "#e8e4da", x, 0, 1, h);
+  // Joints between the slabs.
+  for (let y = 0; y < h; y += 70) rect(ctx, "#33353d", EDGE, y, ROAD, 1);
+  return [1, 2, 4].map((step) => {
+    const small = makeCanvas(w / step, h / step);
+    small.getContext("2d")!.drawImage(canvas, 0, 0, w / step, h / step);
+    return toTex(small);
+  });
+}
+
 const styleOf = (row: number, column: number): Style => (column >= 7 && row >= 2 && row <= 5 ? "high" : column >= 5 && row >= 2 && row <= 7 ? "mid" : "low");
 
 export function buildSanFrancisco(): World {
@@ -272,6 +337,9 @@ export function buildSanFrancisco(): World {
     building: (style, w, h, seed) => (style === "low" ? rowHouse(w, h, seed) : cityBuilding(w, h, seed, false)),
     tree: cypress,
     toDiagonal,
+    rise,
+    footing,
+    bay: houseBay,
   });
   const found: Landmark[] = [];
   const palmTex = toTex(render(palm));
@@ -317,7 +385,7 @@ export function buildSanFrancisco(): World {
   const crooked = { x: blockX(LOMBARD.column), y: blockY(LOMBARD.row) };
   for (let x = 6; x < BLOCK_W - 4; x += 7) {
     for (let y = 14; y < BLOCK_H - 8; y += 9) {
-      if (toLine(CROOKED, crooked.x + x, crooked.y + y) > 13) cutouts.push({ x: crooked.x + x, y: crooked.y + y, z: 0, tex: bed });
+      if (toLine(CROOKED, crooked.x + x, crooked.y + y) > 13) cutouts.push({ x: crooked.x + x, y: crooked.y + y, z: rise(crooked.x + x, crooked.y + y), tex: bed });
     }
   }
   found.push({ name: "Lombard Street", x: crooked.x + 76, y: crooked.y + 60 });
@@ -340,41 +408,82 @@ export function buildSanFrancisco(): World {
   // Golden Gate Bridge.
   const red = whole(toTex(render(paint("#d1492e"))));
   const gate = whole(toTex(render(goldenGate)));
-  const towers: number[] = [];
-  for (let y = GOLDEN.towers[1]; y > NORTH + 260; y -= 760) towers.unshift(y);
-  for (const y of towers) {
-    box(GOLDEN.x - 15, y, 78, 12, 0, goldenGate.h, gate, { ...red, u1: 1 });
-    box(GOLDEN.x - 15, y, 78, 12, -WATER_DROP, 0, red, red);
-    walls.push(
-      { x1: GOLDEN.x - 1, y1: y, x2: GOLDEN.x - 1, y2: y - 12, z0: 0, z1: 46, light: 0.7, ...red },
-      { x1: GOLDEN.x + ROAD + 1, y1: y - 12, x2: GOLDEN.x + ROAD + 1, y2: y, z0: 0, z1: 46, light: 0.7, ...red },
-    );
-  }
-  const span = GOLDEN.south - NORTH;
-  for (const x of [GOLDEN.x - 7, GOLDEN.x + ROAD + 4]) box(x, GOLDEN.south, 3, span, 0, 5, red, red);
-  found.push({ name: "Golden Gate Bridge", x: middle(GOLDEN.x), y: 570 });
-
-  // Bay Bridge.
-  const lights = toTex(render(streetlight));
-  for (let y = NORTH + 90, i = 0; y < GOLDEN.south; y += 170, i += 1) cutouts.push({ x: i % 2 ? GOLDEN.x - 4 : GOLDEN.x + ROAD + 4, y, z: 0, tex: lights });
-  const boat = toTex(render(sailboat));
-  for (let y = NORTH + 500, i = 0; y < 0; y += 620, i += 1) cutouts.push({ x: middle(GOLDEN.x) + (i % 2 ? 1 : -1) * (150 + random() * 260), y: y + random() * 300, z: -WATER_DROP, tex: boat });
   const steel = whole(toTex(render(paint("#a9b2bd"))));
   const frame = whole(toTex(render(bayGate)));
-  for (const x of BAY.towers) {
-    box(x, BAY.y + ROAD + 15, 12, 78, 0, bayGate.h, steel, frame);
-    box(x, BAY.y + ROAD + 15, 12, 78, -WATER_DROP, 0, steel, steel);
-  }
-  for (const y of [BAY.y - 4, BAY.y + ROAD + 7]) box(BAY.shore - 4, y, WORLD_W - BAY.shore + 4, 3, 0, 5, steel, steel);
-  found.push({ name: "Bay Bridge", x: 2750, y: middle(BAY.y) });
-  gantry(2440, middle(BAY.y), 36, ["WELCOME TO", "SAN FRANCISCO"], "east");
-  gantry(2380, middle(BAY.y), 36, ["HIGHWAY EAST", "NEW YORK"]);
+  const lights = toTex(render(streetlight));
+  const decks: Deck[] = [];
+  /** Lays a bridge between two spots: road, side beams and railings. Short pieces where it climbs, long ones where it is level. */
+  const lay = (along: "x" | "y", line: number, from: number, to: number, height: (at: number) => number, skin: typeof red, tex: Deck["tex"]) => {
+    const wide = ROAD + EDGE * 2;
+    let at = from;
+    while (at < to) {
+      let next = Math.min(to, at + 28);
+      while (next < to && height(next) === height(at) && height(next + 28) === height(at)) next = Math.min(to, next + 28);
+      const [z0, z1] = [height(at), height(next)];
+      const spot = (where: number, side: number, z: number): [number, number, number] => (along === "x" ? [where, line - EDGE + side, z] : [line - EDGE + side, where, z]);
+      const [ox, oy, oz] = spot(at, 0, z0);
+      decks.push({ o: [ox, oy, oz], u: along === "x" ? [0, wide, 0] : [wide, 0, 0], v: along === "x" ? [next - at, 0, z1 - z0] : [0, next - at, z1 - z0], start: (((at - from) % 280) + 280) % 280, tex });
+      for (const side of [1, wide - 1]) {
+        const [[ax, ay], [bx, by]] = [spot(at, side, 0), spot(next, side, 0)];
+        walls.push(
+          { x1: ax, y1: ay, x2: bx, y2: by, z0: z0 - 8, z1: z0 + 5, climb: z1 - z0, light: 0.88, ...skin },
+          { x1: bx, y1: by, x2: ax, y2: ay, z0: z1 - 8, z1: z1 + 5, climb: z0 - z1, light: 0.88, ...skin },
+        );
+      }
+      at = next;
+    }
+  };
+  lay("y", GOLDEN.x, NORTH, GOLDEN.south, goldenDeck, red, deckArt("#d1492e"));
+  lay("x", BAY.y, BAY.shore, BAY.end, bayDeck, steel, deckArt("#a9b2bd"));
+  /** Long cables in short pieces, so only the near ones are drawn, hung from the height of the deck. */
+  const string = (points: [number, number, number][], height: (x: number, y: number) => number, color: number) =>
+    Array.from({ length: Math.ceil(points.length / 700) }, (_, i) => ({ points: points.slice(i * 700, (i + 1) * 700).map(([x, y, z]): [number, number, number] => [x, y, z + height(x, y)]), color }));
 
-  cutouts.push({ x: ROCK.x, y: ROCK.y, z: -WATER_DROP, tex: toTex(render(alcatraz)) });
-  found.push({ name: "Alcatraz view", x: 1960, y: STREETS[0] - 10 });
+  // Two towers, each on its own legs in the water.
+  const towers = [NORTH + 640, 190];
+  for (const y of towers) {
+    const deck = goldenDeck(y);
+    box(GOLDEN.x - 15, y, 78, 12, deck, deck + goldenGate.h, gate, { ...red, u1: 1 });
+    for (const x of [GOLDEN.x - 15, GOLDEN.x + ROAD + 3]) box(x, y, 12, 12, -WATER_DROP, deck, red, red);
+    for (const z of [12, 40]) box(GOLDEN.x - 3, y - 3, 54, 6, z, z + 5, red, red);
+    box(GOLDEN.x - 22, y + 8, 92, 28, -WATER_DROP, -2, whole(toTex(render(paint("#b5ada0")))), whole(toTex(render(paint("#b5ada0")))));
+    walls.push(
+      { x1: GOLDEN.x - 1, y1: y, x2: GOLDEN.x - 1, y2: y - 12, z0: deck, z1: deck + 46, light: 0.7, ...red },
+      { x1: GOLDEN.x + ROAD + 1, y1: y - 12, x2: GOLDEN.x + ROAD + 1, y2: y, z0: deck, z1: deck + 46, light: 0.7, ...red },
+    );
+  }
+  found.push({ name: "Golden Gate Bridge", x: middle(GOLDEN.x), y: 420 });
+  for (let y = NORTH + 90, i = 0; y < GOLDEN.south; y += 170, i += 1) cutouts.push({ x: i % 2 ? GOLDEN.x - 4 : GOLDEN.x + ROAD + 4, y, z: goldenDeck(y), tex: lights });
+  const boat = toTex(render(sailboat));
+  for (let y = NORTH + 300, i = 0; y < 300; y += 240, i += 1) cutouts.push({ x: middle(GOLDEN.x) + (i % 2 ? 1 : -1) * (130 + random() * 260), y: y + random() * 160, z: -WATER_DROP, tex: boat });
+
+  // Bay Bridge.
+  for (const x of BAY.towers) {
+    const deck = bayDeck(x);
+    box(x, BAY.y + ROAD + 15, 12, 78, deck, deck + bayGate.h, steel, frame);
+    for (const y of [BAY.y - 3, BAY.y + ROAD + 15]) box(x, y, 12, 12, -WATER_DROP, deck, steel, steel);
+    box(x + 3, BAY.y + ROAD + 3, 6, 54, 14, 19, steel, steel);
+  }
+  const concrete = whole(toTex(render(paint("#b5ada0"))));
+  box(BAY.middle - 18, BAY.y + ROAD + 12, 36, 72, -WATER_DROP, BAY.high - 8, concrete, concrete);
+  for (let x = BAY.shore + 90, i = 0; x < 3500; x += 150, i += 1) cutouts.push({ x, y: i % 2 ? BAY.y - 4 : BAY.y + ROAD + 4, z: bayDeck(x), tex: lights });
+  for (const [x, y] of [[2560, 1480], [2720, 1880], [2900, 1420], [3080, 1980], [2480, 1990]]) cutouts.push({ x, y, z: -WATER_DROP, tex: boat });
+  found.push({ name: "Bay Bridge", x: 2750, y: middle(BAY.y) });
+  gantry(2440, middle(BAY.y), 28, ["WELCOME TO", "SAN FRANCISCO"], "east");
+  gantry(2380, middle(BAY.y), 28, ["HIGHWAY EAST", "NEW YORK"]);
+
+  // Alcatraz. The inside is still closed.
+  tower(cellhouse, ROCK.x - 59, ROCK.y + 26);
+  for (const [art, x, y] of [[beacon, 64, 22], [waterTower, -74, -4], [islandSign, 54, 58]] as const) {
+    const [at, front] = [ROCK.x + x, ROCK.y + y];
+    cutouts.push({ x: at, y: front, z: rise(at, front), tex: toTex(render(art)) });
+    solids.push({ x: at - 5, y: front - 4, w: 10, h: 8 });
+  }
+  for (const [x, y] of [[-88, 20], [-80, 34], [-40, 46], [84, -8], [74, -26], [-20, -48], [30, -46]]) plant(ROCK.x + x, ROCK.y + y);
+  found.push({ name: "Alcatraz Island", x: ROCK.x, y: ROCK.y + 34 }, { name: "Alcatraz view", x: 1860, y: STREETS[0] - 10 });
 
   // Railings all the way around, open at the bridges.
-  const gaps = [{ x: GOLDEN.x - 8, y: NORTH - 300, w: ROAD + 16, h: 1300 - NORTH }, { x: BAY.shore - 20, y: BAY.y - 8, w: 40, h: ROAD + 16 }];
+  const gaps = [{ x: GOLDEN.x - 8, y: NORTH - 300, w: ROAD + 16, h: GOLDEN.south + 300 - NORTH + 100 }, { x: BAY.shore - 20, y: BAY.y - 8, w: 40, h: ROAD + 16 }];
   const [first, last] = [OUTLINE[0], OUTLINE[OUTLINE.length - 1]];
   rail([...[...OUTLINE].reverse().map(({ y, left }): [number, number] => [left + 2, y]), [first.left + 2, first.y + 2], [first.right - 2, first.y + 2], ...OUTLINE.map(({ y, right }): [number, number] => [right - 2, y]), [last.right - 2, last.y]], gaps);
   rail([[MARIN.x + 1, NORTH - 80], [MARIN.x + 1, NORTH - 1], [MARIN.x + MARIN.w - 1, NORTH - 1], [MARIN.x + MARIN.w - 1, NORTH - 80]], gaps);
@@ -383,8 +492,39 @@ export function buildSanFrancisco(): World {
   for (let y = STREETS[1] + 70; y < STREETS[ROWS]; y += 42) if (Math.abs(y - middle(BAY.y)) > 50) plant(AVENUES[COLUMNS] + ROAD + 12, y, palmTex);
   const lamp = toTex(render(streetlight));
   AVENUES.forEach((x, a) => STREETS.forEach((y, k) => {
-    if (k < ROWS && hasAvenue(a, k) && toDiagonal(x - 4, y + ROAD + 4) > 27) cutouts.push({ x: x - 4, y: y + ROAD + 4, z: 0, tex: lamp });
+    if (k < ROWS && hasAvenue(a, k) && toDiagonal(x - 4, y + ROAD + 4) > 27) cutouts.push({ x: x - 4, y: y + ROAD + 4, z: rise(x - 4, y + ROAD + 4), tex: lamp });
   }));
+
+  // Trees along the sidewalks where people live.
+  const leafy = toTex(render(streetTree));
+  for (let r = 0; r < ROWS; r += 1) {
+    for (let column = 0; column < COLUMNS; column += 1) {
+      if (!hasBlock(r, column) || inPark(r, column) || isGreen(r, column) || styleOf(r, column) === "high" || (column === LOMBARD.column && r === LOMBARD.row)) continue;
+      const [x, y] = [blockX(column), blockY(r)];
+      for (const [dx, dy] of [[34, 3], [76, 3], [118, 3], [34, BLOCK_H - 3], [76, BLOCK_H - 3], [118, BLOCK_H - 3], [3, 40], [3, 82], [BLOCK_W - 3, 40], [BLOCK_W - 3, 82]]) {
+        if (random() < 0.62 && toDiagonal(x + dx, y + dy) > 30) plant(x + dx, y + dy, leafy);
+      }
+    }
+  }
+
+  // Muni's overhead wires, following the hills.
+  const wires: World["cables"] = [];
+  const wire = (along: "x" | "y", line: number, from: number, to: number) => {
+    for (let at = from; at < to; at += 300) {
+      const points: [number, number, number][] = [];
+      for (let step = at; step < Math.min(to, at + 300); step += 0.7) {
+        for (const off of [13, 35]) {
+          const [x, y] = along === "x" ? [step, line + off] : [line + off, step];
+          points.push([x, y, rise(x, y) + 39]);
+        }
+      }
+      wires.push({ points, color: 0xff3a2f33 });
+    }
+  };
+  wire("x", STREETS[3], AVENUES[1], AVENUES[8]);
+  wire("x", STREETS[7], AVENUES[4], AVENUES[8]);
+  wire("x", STREETS[10], AVENUES[1], AVENUES[8]);
+  wire("y", AVENUES[4], STREETS[1], STREETS[11]);
 
   const grid = { avenues: AVENUES, streets: STREETS };
   const traffic = gridTraffic(grid, 1849, ["black", "white", "gray", "blue", "white", "cab", "bus"]);
@@ -394,17 +534,29 @@ export function buildSanFrancisco(): World {
   traffic.across(3, 3, 9, 4, "cable");
   // Bridge traffic, in no hurry.
   const before = traffic.cars.length;
-  traffic.down(2, 0, 1, 44);
+  traffic.down(2, 0, 1, 10);
   traffic.cars.slice(before).forEach((car, i) => {
     [car.from, car.to] = [NORTH - 60, GOLDEN.south - 20];
-    car.at = car.from + ((i + 0.4) * (car.to - car.from)) / 44;
+    car.at = car.from + ((i + 0.4) * (car.to - car.from)) / 10;
     car.cruise = 78 + ((i * 17) % 30);
+  });
+  const already = traffic.cars.length;
+  traffic.across(4, 8, 9, 6);
+  traffic.cars.slice(already).forEach((car, i) => {
+    [car.from, car.to] = [BAY.shore + 20, 3900];
+    car.at = car.from + ((i + 0.4) * (car.to - car.from)) / 6;
+    car.cruise = 70 + ((i * 17) % 30);
   });
 
   const paved = [...roads, ...parkPaths];
   return {
     start: { x: WORLD_W - 200, y: BAY.y + 13, angle: -Math.PI / 2 },
     ground,
+    rise,
+    land,
+    decks,
+    swim: { name: "Alcatraz", shore: { x: 1480, y: GOLDEN.south - 10, w: 640, h: STREETS[0] - GOLDEN.south + 10 }, x: ROCK.x, y: ROCK.y, landing: ROCK.dock },
+    shade,
     mini: drawMini(),
     // The long bridge is squeezed onto the short one on the map.
     onMap: (x, y) => [x / MINI, (y > GOLDEN.south ? y : y > NORTH ? GOLDEN.north + ((y - NORTH) / (GOLDEN.south - NORTH)) * (GOLDEN.south - GOLDEN.north) : Math.max(60, y + STRETCH.length)) / MINI],
@@ -415,15 +567,17 @@ export function buildSanFrancisco(): World {
     solids,
     buildings,
     cables: [
-      ...towers.slice(1).map((y, i) => ({
-        points: hangCables("y", [GOLDEN.x - 9, GOLDEN.x + ROAD + 9], i ? towers[i] - 6 : NORTH, [towers[i] - 6, y - 6], i === towers.length - 2 ? GOLDEN.south : y - 6, 152),
-        color: 0xff2e49d1,
-      })),
-      { points: hangCables("x", [BAY.y - 9, BAY.y + ROAD + 9], BAY.shore, [BAY.towers[0] + 6, BAY.towers[1] + 6], WORLD_W, 134), color: 0xffc9beb4 },
+      ...wires,
+      ...string(hangCables("y", [GOLDEN.x - 9, GOLDEN.x + ROAD + 9], NORTH, [towers[0] - 6, towers[1] - 6], GOLDEN.south, 152), (_, y) => goldenDeck(y), 0xff2e49d1),
+      ...[0, 2].flatMap((i) =>
+        string(hangCables("x", [BAY.y - 9, BAY.y + ROAD + 9], i ? BAY.middle : BAY.shore, [BAY.towers[i] + 6, BAY.towers[i + 1] + 6], i ? BAY.end : BAY.middle, 134), (x) => bayDeck(x), 0xffc9beb4),
+      ),
     ],
     isRoad: (x, y) => paved.some((road) => within(road, x, rowOf(STRETCH, y))) || toDiagonal(x, y) < 25 || onLombard(x, y),
     street: (x, y, angle) => {
       if (y < MOUTH - STRETCH.length) return "Tunnel";
+      if (outOnRock(x, y) < 1.05) return "Alcatraz Island";
+      if (y < GOLDEN.south - 8 && Math.abs(x - middle(GOLDEN.x)) > 60 && y > NORTH) return "San Francisco Bay";
       if (y < GOLDEN.south) return y < NORTH ? "Marin Headlands" : "Golden Gate Bridge";
       if (x > BAY.shore) return "Bay Bridge";
       if (toLine(CROOKED, x, y) < 16) return "Lombard St";
