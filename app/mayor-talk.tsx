@@ -1,48 +1,30 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { mayorPortrait } from "./knicks";
+import { YouTube } from "./youtube";
 
-const embed = (id: string, more = "") => `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0${more}`;
 const KNICKS_VIDEO = "hmSgA093-K0";
 /** He is free to talk two minutes in at the latest, or as soon as the video ends. */
 const VISIT_MS = 120_000;
 
 /** The Knicks edit, up in the corner. Once it ends the mayor is free to talk. */
 export function ParkVideo({ onDone }: { onDone: () => void }) {
-  const frame = useRef<HTMLIFrameElement>(null);
   const done = useRef(onDone);
   useEffect(() => {
     done.current = onDone;
   });
   useEffect(() => {
     const timer = window.setTimeout(() => done.current(), VISIT_MS);
-    const listen = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow || typeof event.data !== "string") return;
-      let state: unknown;
-      try {
-        const message = JSON.parse(event.data);
-        state = message.event === "onStateChange" ? message.info : message.info?.playerState;
-      } catch {
-        return;
-      }
-      if (state === 0) done.current();
-    };
-    window.addEventListener("message", listen);
-    return () => {
-      window.removeEventListener("message", listen);
-      window.clearTimeout(timer);
-    };
+    return () => window.clearTimeout(timer);
   }, []);
   return (
     <div className="nycVideo">
-      <iframe
-        ref={frame}
-        src={embed(KNICKS_VIDEO, "&enablejsapi=1")}
+      <YouTube
+        id={KNICKS_VIDEO}
         title="Mamdani Knicks speech edit, by Jet on YouTube"
-        allow="autoplay; encrypted-media; picture-in-picture"
-        referrerPolicy="strict-origin-when-cross-origin"
-        onLoad={() => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), "*")}
+        onEnd={(failed) => {
+          if (!failed) onDone();
+        }}
       />
       <button type="button" className="pixelButton" onClick={onDone}>
         Skip video
@@ -102,18 +84,16 @@ const TOPICS: Topic[] = [
   },
 ];
 
+/** His answers play up in the corner. The questions stay along the bottom. */
 export function MayorTalk({ onClose }: { onClose: () => void }) {
   const [topic, setTopic] = useState<Topic | null>(null);
-  const [face] = useState(mayorPortrait);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     box.current?.querySelector("button")?.focus();
-  }, [topic]);
+  }, []);
   return (
     <div
-      ref={box}
-      className="mayorTalk"
-      role="dialog"
+      role="group"
       aria-label="Talking to Mayor Mamdani"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -122,44 +102,32 @@ export function MayorTalk({ onClose }: { onClose: () => void }) {
         onClose();
       }}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={face} alt="" />
-      <div>
-        <h2>Mayor Mamdani</h2>
-        {topic ? (
-          <>
-            <iframe
-              key={topic.video}
-              src={embed(topic.video)}
-              title={`${topic.ask} His video, from ${topic.from}`}
-              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
-            <p>
-              <small>In his own words: {topic.from}</small>
-            </p>
-            <p>
+      {topic && (
+        <div className="nycVideo">
+          <YouTube key={topic.video} id={topic.video} title={`${topic.ask} His video, from ${topic.from}`} onEnd={() => setTopic(null)} />
+        </div>
+      )}
+      <div ref={box} className="mayorTalk">
+        <p role="status">
+          {topic ? (
+            <>
               <b>Where it stands:</b> {topic.facts}{" "}
               <a href={topic.source.url} target="_blank" rel="noreferrer">
                 {topic.source.label}
               </a>
-            </p>
-          </>
-        ) : (
-          <p>He stops to say hi. What do you want to ask him?</p>
-        )}
-        <div className="mayorAsks">
-          {topic ? (
-            <button type="button" className="pixelButton" onClick={() => setTopic(null)}>
-              Ask something else
-            </button>
+            </>
           ) : (
-            TOPICS.map((entry) => (
-              <button key={entry.video} type="button" className="pixelButton" onClick={() => setTopic(entry)}>
-                {entry.ask}
-              </button>
-            ))
+            <>
+              <b>Mayor Mamdani</b> stops to say hi. What do you want to ask him?
+            </>
           )}
+        </p>
+        <div className="mayorAsks">
+          {TOPICS.map((entry) => (
+            <button key={entry.video} type="button" className="pixelButton" aria-pressed={entry === topic} onClick={() => setTopic(entry)}>
+              {entry.ask}
+            </button>
+          ))}
           <button type="button" className="pixelButton mayorBye" onClick={onClose}>
             Bye
           </button>

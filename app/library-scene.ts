@@ -34,6 +34,9 @@ export type Room = (typeof ROOMS)[number];
 /** Where he reads and waits, in room pixels. */
 const READ_X = 160;
 const HOMES: Record<Room, number> = { driveway: 247, christmas: 146, library: 225, music: PLAY_X };
+/** The trapdoor in the library floor, and where he stands to open it. */
+export const HATCH: Rect = { x: 34, y: 149, w: 46, h: 15 };
+const HATCH_STAND_X = 92;
 /** The ladder's rail, how high he rides, and how fast it has to hit the end to throw him off. */
 const RAIL = [16, 304];
 const RIDE_Y = FEET_Y - 52;
@@ -446,7 +449,7 @@ function drawArmchair(ctx: Ctx) {
 
 export class LibraryScene {
   /** Book or music item under the pointer or keyboard focus. */
-  hovered: number | MusicItemId | CarId | "tree" | "door" | null = null;
+  hovered: number | MusicItemId | CarId | "tree" | "door" | "hatch" | null = null;
 
   private readonly backdrops: Record<Room, HTMLCanvasElement> = {
     driveway: document.createElement("canvas"),
@@ -488,6 +491,8 @@ export class LibraryScene {
   /** Car he is sitting in. */
   private inCar: CarId | null = null;
   private grabbed = false;
+  /** The trapdoor is up. */
+  private hatchOpen = false;
   /** Which way the keyboard is walking him. */
   private walking: -1 | 0 | 1 = 0;
   /** Called when he walks through a doorway on his own. */
@@ -770,6 +775,48 @@ export class LibraryScene {
     this.pose = "scared";
   }
 
+  /** Walk over to the trapdoor and lift it. `onOpen` runs once it is up. */
+  openHatch(onOpen: () => void) {
+    this.dropEverything();
+    this.panned = null;
+    if (this.still) {
+      this.steps = [];
+      this.x = this.at(HATCH_STAND_X);
+      this.y = FEET_Y;
+      onOpen();
+      return;
+    }
+    this.steps = [
+      { kind: "climb", y: FEET_Y },
+      { kind: "walk", x: HATCH_STAND_X },
+      {
+        kind: "run",
+        action: () => {
+          this.facing = -1;
+        },
+      },
+      { kind: "wait", ms: 350, pose: "side" },
+      {
+        kind: "run",
+        action: () => {
+          this.hatchOpen = true;
+        },
+      },
+      { kind: "wait", ms: 650, pose: "side" },
+      { kind: "run", action: onOpen },
+    ];
+  }
+
+  /** Back up from the basement. */
+  climbOut() {
+    this.dropEverything();
+    this.steps = [];
+    this.x = this.at(HATCH_STAND_X);
+    this.y = FEET_Y;
+    this.pose = "front";
+    this.camera = this.cameraTarget();
+  }
+
   /** Walk over to the tree, then open the wishlist. */
   visitTree(onOpen: () => void) {
     this.dropEverything();
@@ -1021,6 +1068,7 @@ export class LibraryScene {
     this.performing = null;
     this.record = null;
     this.inCar = null;
+    this.hatchOpen = false;
     this.walking = 0;
     this.strapped = false;
     this.pluggedIn = false;
@@ -1274,7 +1322,32 @@ export class LibraryScene {
     if (this.hovered === "door") this.drawBrackets(ctx, FRONT_DOOR);
   }
 
+  private drawHatch(ctx: Ctx) {
+    const { x, y, w, h } = HATCH;
+    rect(ctx, "#2a1108", x - 1, y - 1, w + 2, h + 2);
+    if (this.hatchOpen) {
+      // The first few steps, then nothing.
+      rect(ctx, "#050304", x, y, w, h);
+      rect(ctx, "#4a2c18", x + 9, y + 9, w - 18, 2);
+      rect(ctx, "#6e4326", x + 6, y + 12, w - 12, 3);
+      rect(ctx, "#2a1108", x - 1, y - 22, w + 2, 22);
+      rect(ctx, "#56331d", x, y - 21, w, 20);
+      for (let board = 7; board < w; board += 8) rect(ctx, "#2a1108", x + board, y - 21, 1, 20);
+      rect(ctx, "#3a2012", x, y - 15, w, 3);
+      return;
+    }
+    rect(ctx, "#56331d", x, y, w, h);
+    rect(ctx, "#7a4a2a", x, y, w, 1);
+    for (let board = 7; board < w; board += 8) rect(ctx, "#2a1108", x + board, y, 1, h);
+    for (const hinge of [5, w - 11]) rect(ctx, "#8b8f98", x + hinge, y, 6, 3);
+    rect(ctx, "#8b8f98", x + w / 2 - 4, y + h - 5, 8, 1);
+    rect(ctx, "#8b8f98", x + w / 2 - 4, y + h - 5, 1, 3);
+    rect(ctx, "#8b8f98", x + w / 2 + 3, y + h - 5, 1, 3);
+    if (this.hovered === "hatch") this.drawBrackets(ctx, HATCH);
+  }
+
   private drawLibrary(ctx: Ctx, ext: Extent) {
+    this.drawHatch(ctx);
     ctx.save();
     ctx.translate(CENTER_SHIFT, 0);
     this.drawFire(ctx);

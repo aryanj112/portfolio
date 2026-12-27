@@ -151,13 +151,6 @@ export function strollAt(meetup: { x: number; y: number }, seconds: number) {
   return { x: meetup.x - 5 + (loop.x - meetup.x + 5) * start, y: meetup.y + (loop.y - meetup.y) * start };
 }
 
-/** His face, for the conversation box. */
-export function mayorPortrait() {
-  const canvas = makeCanvas(18, 20);
-  canvas.getContext("2d")!.drawImage(mayorCanvas(), -6, -4);
-  return canvas.toDataURL();
-}
-
 const SOUTH = Math.PI;
 const WEST = -Math.PI / 2;
 const EAST = Math.PI / 2;

@@ -242,7 +242,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
           }}
         />
       )}
-      <div className="nycControls" hidden={meeting && !videoOver}>
+      <div className="nycControls" hidden={(meeting && !videoOver) || talking}>
         <button type="button" className="pixelButton" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>
           {showControls ? "Hide controls" : "Controls"}
         </button>
@@ -328,7 +328,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
           if (sceneRef.current) putOn(sceneRef.current, showRef.current.show);
         }}
       />
-      <div className="nycPedals">
+      <div className="nycPedals" hidden={talking}>
         {PEDALS.map(({ control, label, path }) => (
           <button key={control} type="button" aria-label={label} data-control={control} {...hold(control)}>
             <svg viewBox="0 0 7 7" aria-hidden="true">

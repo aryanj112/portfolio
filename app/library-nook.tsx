@@ -3,11 +3,13 @@
 import { Jersey_10 } from "next/font/google";
 import Image from "next/image";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { Basement } from "./basement";
+import { BasementAudio } from "./basement-audio";
 import { TREE_HIT } from "./christmas-room";
 import { DreamCloud } from "./dream-cloud";
 import { type CarId, cars, FRONT_DOOR } from "./driveway";
 import { libraryBooks } from "./library-books";
-import { hitRect, LibraryScene, type Room, ROOMS } from "./library-scene";
+import { HATCH, hitRect, LibraryScene, type Room, ROOMS } from "./library-scene";
 import { MusicAudio, type PieceId } from "./music-audio";
 import { musicCds, musicVinyls } from "./music-cds";
 import { isElectric, isGuitar, type MusicItem, type MusicItemId, musicItems, type PortraitId } from "./music-room";
@@ -44,6 +46,7 @@ export function LibraryNook() {
   const roomRefs = useRef<Partial<Record<Room, HTMLDivElement | null>>>({});
   const sceneRef = useRef<LibraryScene | null>(null);
   const audioRef = useRef<MusicAudio | null>(null);
+  const basementRef = useRef<BasementAudio | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const scaleRef = useRef(1);
   const dragRef = useRef<{ mode: "guy" | "look"; x: number; y: number; moved: boolean } | null>(null);
@@ -58,12 +61,16 @@ export function LibraryNook() {
   const [muted, setMuted] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [driving, setDriving] = useState<CarId | null>(null);
-  /** The circle that closes on the drive and opens on the house. */
+  const [basement, setBasement] = useState<BasementAudio | null>(null);
+  /** The circle that closes on one place and opens on the next. */
   const [iris, setIris] = useState<"close" | "open" | null>(null);
   const [saying, setSaying] = useState(false);
+  const away = driving !== null || basement !== null;
   const bubbleRef = useRef<HTMLParagraphElement>(null);
-  /** The house stops drawing while he is out in the car. */
-  const drivingRef = useRef(false);
+  /** The house stops drawing while he is out in the car or down in the basement. */
+  const awayRef = useRef(false);
+  /** What to do once the circle has closed. */
+  const irisRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -120,7 +127,7 @@ export function LibraryNook() {
 
     let last = performance.now();
     const render = (now: number) => {
-      if (drivingRef.current) {
+      if (awayRef.current) {
         last = now;
         frame = requestAnimationFrame(render);
         return;
@@ -194,6 +201,7 @@ export function LibraryNook() {
       cancelAnimationFrame(frame);
       window.removeEventListener(DROP_EVENT, dropIn);
       audio.close();
+      basementRef.current?.close();
       sceneRef.current = null;
       audioRef.current = null;
     };
@@ -201,7 +209,7 @@ export function LibraryNook() {
 
   // WASD or arrow keys walk him around the house.
   useEffect(() => {
-    if (driving || mapOpen) return;
+    if (away || mapOpen) return;
     const held = new Set<"left" | "right">();
     const move = () => {
       const direction = held.size === 1 ? (held.has("left") ? -1 : 1) : 0;
@@ -245,7 +253,7 @@ export function LibraryNook() {
       window.removeEventListener("keyup", release);
       window.removeEventListener("blur", letGo);
     };
-  }, [driving, mapOpen]);
+  }, [away, mapOpen]);
 
   const hover = (target: Hoverable) => ({
     onPointerEnter: () => setHovered(target),
@@ -289,21 +297,55 @@ export function LibraryNook() {
     // Browsers only let the radio start later if it is set up inside this click.
     audioRef.current?.unlock(radioSongs[0]);
     sceneRef.current?.getIn(id, () => {
-      drivingRef.current = true;
+      awayRef.current = true;
       setDriving(id);
     });
   };
 
   const arriveHome = () => {
-    drivingRef.current = false;
+    awayRef.current = false;
     setDriving(null);
     sceneRef.current?.getOut();
   };
 
   const driveHome = () => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) arriveHome();
-    else setIris((now) => now ?? "close");
+    closeOn(arriveHome);
   };
+
+  /** Close the circle, change places in the dark, and open it again. */
+  const closeOn = (action: () => void) => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      action();
+      return;
+    }
+    if (iris) return;
+    irisRef.current = action;
+    setIris("close");
+  };
+
+  const goDown = () => {
+    stopMusic();
+    setHovered(null);
+    // Browsers only allow its sounds if they are set up inside this click.
+    const audio = new BasementAudio(muted);
+    basementRef.current?.close();
+    basementRef.current = audio;
+    sceneRef.current?.openHatch(() =>
+      closeOn(() => {
+        awayRef.current = true;
+        setBasement(audio);
+      }),
+    );
+  };
+
+  const comeUp = () =>
+    closeOn(() => {
+      basementRef.current?.close();
+      basementRef.current = null;
+      awayRef.current = false;
+      setBasement(null);
+      sceneRef.current?.climbOut();
+    });
 
   useEffect(() => {
     if (!saying) return;
@@ -415,7 +457,7 @@ export function LibraryNook() {
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     const scene = sceneRef.current;
     swallowClickRef.current = false;
-    if (!scene || mapOpen || driving || event.button !== 0 || !event.isPrimary) return;
+    if (!scene || mapOpen || away || event.button !== 0 || !event.isPrimary) return;
     if ((event.target as Element).closest(".nookArrow, .nookSound, .nookMapButton, .nookNowPlaying, .nookDream, dialog")) return;
     const point = pointAt(event);
     const onGuy = scene.isOnGuy(point.x, point.y);
@@ -433,7 +475,7 @@ export function LibraryNook() {
   const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
     const scene = sceneRef.current;
     const stage = event.currentTarget;
-    if (!scene || mapOpen || driving) return;
+    if (!scene || mapOpen || away) return;
     const drag = dragRef.current;
     const point = pointAt(event);
 
@@ -480,7 +522,7 @@ export function LibraryNook() {
   const book = card?.kind === "book" ? libraryBooks[card.index] : null;
   const roomProps = (name: Room) => ({
     className: "nookRoom",
-    inert: mapOpen || driving !== null || room !== name,
+    inert: mapOpen || away || room !== name,
     ref: (element: HTMLDivElement | null) => {
       roomRefs.current[name] = element;
     },
@@ -573,6 +615,9 @@ export function LibraryNook() {
             </button>
           );
         })}
+        <button type="button" className="nookItem" data-side={sideOf(HATCH)} aria-label="Go down to the basement" style={place(HATCH)} onClick={goDown} {...hover("hatch")}>
+          <span aria-hidden="true">Basement... go down?</span>
+        </button>
       </div>
 
       <div {...roomProps("music")}>
@@ -597,7 +642,7 @@ export function LibraryNook() {
         ({ side, target }) =>
           target &&
           !mapOpen &&
-          !driving && (
+          !away && (
             <button
               key={side}
               type="button"
@@ -614,7 +659,7 @@ export function LibraryNook() {
             </button>
           ),
       )}
-      {room === "music" && !mapOpen && !playing?.dream && (
+      {room === "music" && !mapOpen && !away && !playing?.dream && (
         <button
           type="button"
           className="nookSound"
@@ -662,7 +707,8 @@ export function LibraryNook() {
         </div>
       )}
       {driving && audioRef.current && <NycDrive car={driving} audio={audioRef.current} onExit={driveHome} />}
-      {saying && !mapOpen && !driving && (
+      {basement && <Basement audio={basement} muted={muted} onExit={comeUp} />}
+      {saying && !mapOpen && !away && (
         <p ref={bubbleRef} className="nookBubble" role="status">
           owwwww, anyways that was fun!!!
         </p>
@@ -674,7 +720,7 @@ export function LibraryNook() {
           data-phase={iris}
           aria-hidden="true"
           onAnimationEnd={() => {
-            if (iris === "close") arriveHome();
+            if (iris === "close") irisRef.current();
             setIris(iris === "close" ? "open" : null);
           }}
         />
@@ -682,7 +728,7 @@ export function LibraryNook() {
       <button
         type="button"
         className="nookMapButton"
-        hidden={driving !== null}
+        hidden={away}
         aria-label={mapOpen ? "Close the house map" : "Show the house map"}
         aria-expanded={mapOpen}
         onClick={() => showMap(!mapOpen)}
