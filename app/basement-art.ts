@@ -157,20 +157,6 @@ export const doorArt = (color: string, dark: string, open = false) =>
     r("#c9a24a", open ? 3 : 27, 39, 3, 3);
   });
 
-/** Trim around a doorway, with the dark tiled bathroom behind it. */
-export const bathroom = () =>
-  art(36, 80, (r) => {
-    r("#efe9dc", 0, 0, 36, 80);
-    r("#1d2226", 4, 4, 28, 76);
-    for (let y = 8; y < 60; y += 8) r("#2a3136", 4, y, 28, 1);
-    r("#3d474c", 17, 6, 1, 54);
-    r("#9aa4a8", 24, 30, 4, 1);
-    r("#eef1f0", 6, 50, 13, 8);
-    r("#c9d0d0", 6, 56, 11, 12);
-    r("#11151a", 4, 68, 28, 12);
-    r("#59616a", 7, 73, 14, 3);
-  });
-
 export const lighthouse = () =>
   art(26, 42, (r) => {
     r("#f1eee6", 0, 0, 26, 42);
@@ -279,6 +265,24 @@ export const treadmillBelt = () =>
     r("#e8e8ea", 11, 50, 4, 4);
   });
 
+/** The belt going round. */
+export const belt = (shift: number) =>
+  art(18, 48, (r) => {
+    r("#17181c", 0, 0, 18, 48);
+    for (let y = shift; y < 48; y += 8) r("#34363e", 0, y, 18, 2);
+    r("#e8e8ea", 8, (shift * 6 + 4) % 48, 2, 3);
+  });
+
+/** What the treadmill says while he runs. */
+export const runScreen = (speed: string, miles: string) =>
+  art(44, 20, (r, ctx) => {
+    r("#0f2a33", 0, 0, 44, 20);
+    writeText(ctx, "#7fe0d0", "MPH", 4, 3);
+    writeText(ctx, "#ffd98a", speed, 25, 3);
+    writeText(ctx, "#7fe0d0", "MILES", 4, 12);
+    writeText(ctx, "#ffd98a", miles, 26, 12);
+  });
+
 export const fan = () =>
   art(24, 26, (r, ctx) => {
     disc(ctx, "#16171b", 12, 13, 12);
@@ -383,25 +387,348 @@ export const theaterSign = () =>
     writeText(ctx, "#a81e2a", "THEATER", 9, 4);
   });
 
-export const poster = () =>
-  sign(44, 60, "#20324a", (r, ctx) => {
-    r("#e9c04c", 14, 30, 2, 12);
-    r("#f4efe4", 13, 42, 4, 12);
-    r("#ff9a3c", 14, 26, 2, 4);
-    r("#7a4a2a", 20, 44, 18, 4);
-    r("#a81e2a", 21, 48, 16, 4);
-    r("#2f7043", 20, 52, 18, 3);
-    writeText(ctx, "#f4efe4", "CARPE", 11, 8);
-    writeText(ctx, "#f4efe4", "DIEM", 13, 16);
+/** Big letters: every pixel doubled. */
+const title = (ctx: Ctx, color: string, text: string, x: number, y: number, size = 2) => {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size, size);
+  writeText(ctx, color, text, 0, 0);
+  ctx.restore();
+};
+export const [POSTER_W, POSTER_H] = [88, 120];
+type Draw = (r: Pen, ctx: Ctx, random: () => number) => void;
+
+/** School boys on their desks at dusk. */
+const deadPoets: Draw = (r, ctx, random) => {
+  ["#1a2740", "#2b3a56", "#55506a", "#9a6a5c", "#d08c50", "#e8b061"].forEach((color, i) => r(color, 0, i * 14, 88, 15));
+  // Tall classroom window with the sun behind it.
+  disc(ctx, "#ffe2a0", 44, 56, 17);
+  for (const x of [8, 26, 44, 62, 80]) r("#22202c", x - 1, 0, 2, 84);
+  for (const y of [22, 50]) r("#22202c", 0, y, 88, 2);
+  for (let i = 0; i < 26; i += 1) r(["#c8602c", "#e09a3a", "#a8442a"][i % 3], Math.floor(random() * 86), Math.floor(random() * 60), 2, 1);
+  r("#17141c", 0, 84, 88, 36);
+  const boy = (x: number, feet: number, tall: number, scarf: string) => {
+    r("#0f0d14", x - 4, feet - tall, 8, 8);
+    r("#0f0d14", x - 6, feet - tall + 8, 12, Math.round(tall * 0.42));
+    r(scarf, x - 4, feet - tall + 8, 8, 2);
+    r("#0f0d14", x - 5, feet - Math.round(tall * 0.42), 4, Math.round(tall * 0.42));
+    r("#0f0d14", x + 1, feet - Math.round(tall * 0.42), 4, Math.round(tall * 0.42));
+  };
+  for (const [x, feet, tall] of [[13, 78, 34], [75, 78, 34], [29, 76, 38], [59, 76, 38], [44, 72, 46]]) {
+    boy(x, feet, tall, x === 44 ? "#a8323a" : "#c9a24a");
+    r("#3a2418", x - 9, feet, 18, 3);
+    r("#24160f", x - 7, feet + 3, 2, 10);
+    r("#24160f", x + 5, feet + 3, 2, 10);
+  }
+  title(ctx, "#f6ead0", "DEAD POETS", 5, 91);
+  title(ctx, "#e9c04c", "SOCIETY", 17, 105);
+};
+
+/** An archer in front of a burning ring. */
+const hungerGames: Draw = (r, ctx, random) => {
+  r("#0b0908", 0, 0, 88, 120);
+  disc(ctx, "#5a1a0c", 44, 46, 39);
+  disc(ctx, "#a8380f", 44, 46, 36);
+  disc(ctx, "#e8781c", 44, 46, 33);
+  disc(ctx, "#ffc24a", 44, 46, 30);
+  disc(ctx, "#2a100a", 44, 46, 27);
+  disc(ctx, "#1a0b09", 44, 48, 24);
+  // Flames licking off the ring, and embers.
+  for (let i = 0; i < 40; i += 1) {
+    const angle = (i / 40) * Math.PI * 2;
+    const tall = 3 + Math.floor(random() * 8);
+    r(["#ffc24a", "#e8781c", "#c84a14"][i % 3], Math.round(44 + Math.cos(angle) * 34), Math.round(46 + Math.sin(angle) * 34) - tall, 2, tall);
+  }
+  for (let i = 0; i < 46; i += 1) r(i % 2 ? "#e8781c" : "#ffc24a", Math.floor(random() * 88), Math.floor(random() * 88), 1, 1);
+  // The archer, braid down her back, drawing a bow.
+  const gold = "#f2c65a";
+  shape(ctx, "#d99a34", 0, 0, [[34, 84], [36, 50], [42, 44], [50, 45], [53, 54], [52, 84]]);
+  disc(ctx, gold, 46, 35, 6);
+  shape(ctx, "#7a4316", 0, 0, [[39, 38], [40, 29], [46, 27], [52, 30], [48, 33], [43, 36], [42, 46], [38, 56], [36, 54]]);
+  shape(ctx, gold, 0, 0, [[48, 45], [69, 41], [69, 44], [49, 50]]);
+  shape(ctx, gold, 0, 0, [[42, 45], [30, 42], [45, 39], [45, 42], [36, 43], [44, 49]]);
+  for (let y = 18; y <= 68; y += 1) {
+    const out = Math.round(Math.cos(((y - 43) / 26) * 1.35) * 9);
+    r("#fff0b8", 62 + out, y, 2, 1);
+    const pull = Math.round((1 - Math.abs(y - 43) / 25) * 17);
+    r("#fff0b8", 63 - pull, y, 1, 1);
+  }
+  r("#fff8dc", 45, 42, 33, 1);
+  shape(ctx, "#fff8dc", 0, 0, [[77, 39], [83, 42], [77, 46]]);
+  title(ctx, "#f2c65a", "THE HUNGER", 5, 91);
+  title(ctx, "#ffe9b0", "GAMES", 25, 105);
+};
+
+/** One enormous, very blue eye that never blinks. Somebody is standing in it. */
+const seeEverything: Draw = (r, ctx, random) => {
+  r("#d9ab91", 0, 0, 88, 120);
+  shape(ctx, "#c69078", 0, 0, [[0, 0], [30, 0], [14, 40], [10, 84], [22, 120], [0, 120]]);
+  // Pale hair falling down one side.
+  for (let i = 0; i < 16; i += 1) shape(ctx, ["#e8cf94", "#d3b372", "#f4e2b2"][i % 3], 0, 0, [[88 - i * 1.6, 0], [90 - i * 1.6, 0], [86 - i * 0.6, 120], [83 - i * 0.6, 120]]);
+  // Brow, lid and lashes.
+  shape(ctx, "#a87c52", 0, 0, [[6, 24], [32, 11], [70, 14], [76, 20], [34, 18], [8, 29]]);
+  shape(ctx, "#b27a66", 0, 0, [[0, 56], [18, 34], [44, 27], [68, 34], [84, 56], [68, 41], [44, 34], [20, 41]]);
+  shape(ctx, "#f4f3f0", 0, 0, [[2, 56], [20, 40], [44, 34], [68, 40], [83, 56], [66, 71], [44, 76], [20, 71]]);
+  disc(ctx, "#123a72", 43, 55, 21);
+  disc(ctx, "#2f8fe8", 43, 55, 19);
+  for (let i = 0; i < 90; i += 1) {
+    const angle = random() * Math.PI * 2;
+    const out = 10 + random() * 8;
+    r(i % 2 ? "#8fd4ff" : "#1f66c0", Math.round(43 + Math.cos(angle) * out), Math.round(55 + Math.sin(angle) * out), 2, 1);
+  }
+  disc(ctx, "#05070c", 43, 55, 10);
+  // A small gray man, out of focus.
+  disc(ctx, "#56606e", 43, 51, 3);
+  shape(ctx, "#454e5b", 0, 0, [[38, 64], [39, 57], [47, 57], [48, 64]]);
+  r("#ffffff", 50, 44, 5, 5);
+  r("#ffffff", 34, 63, 2, 2);
+  shape(ctx, "#4a2c22", 0, 0, [[1, 56], [20, 39], [44, 33], [68, 39], [84, 56], [68, 42], [44, 36], [20, 42]]);
+  for (let x = 12; x < 78; x += 6) r("#4a2c22", x, 37 - Math.round(Math.sin(((x - 6) / 76) * Math.PI) * 8), 1, 7);
+  shape(ctx, "#b27a66", 0, 0, [[8, 66], [22, 75], [44, 80], [66, 75], [78, 66], [66, 78], [44, 84], [22, 78]]);
+  title(ctx, "#ffffff", "YOU CAN SEE", 0, 93);
+  title(ctx, "#ffffff", "EVERYTHING", 5, 106);
+};
+
+/** Night in the workshop: a man at his bench, and the suit he is building behind him. */
+const ironMan: Draw = (r, ctx, random) => {
+  r("#11151f", 0, 0, 88, 120);
+  disc(ctx, "#1c2a3c", 44, 34, 38);
+  disc(ctx, "#27405a", 44, 36, 27);
+  for (let y = 4; y < 84; y += 11) r("#0c0f17", 0, y, 88, 1);
+  // Blueprint lines on the wall.
+  for (const [x, y, w] of [[4, 12, 14], [4, 17, 9], [70, 12, 14], [74, 17, 10], [4, 56, 12], [72, 58, 12]]) r("#4f86a8", x, y, w, 1);
+  // The suit: shoulders, arms, chest and helmet.
+  const [red, dark, gold] = ["#a81f28", "#6b121b", "#d9a43a"];
+  shape(ctx, dark, 0, 0, [[14, 40], [28, 30], [60, 30], [74, 40], [76, 84], [12, 84]]);
+  shape(ctx, red, 0, 0, [[24, 32], [64, 32], [60, 62], [54, 84], [34, 84], [28, 62]]);
+  for (const x of [12, 62]) {
+    disc(ctx, red, x + 7, 41, 9);
+    r(gold, x + 1, 50, 12, 16);
+    r(red, x, 66, 14, 18);
+  }
+  r("#d4434a", 28, 34, 10, 2);
+  r(gold, 34, 66, 20, 3);
+  shape(ctx, red, 0, 0, [[33, 8], [38, 3], [50, 3], [55, 8], [55, 22], [50, 30], [38, 30], [33, 22]]);
+  shape(ctx, gold, 0, 0, [[36, 11], [41, 8], [47, 8], [52, 11], [52, 20], [48, 28], [40, 28], [36, 20]]);
+  r("#dff6ff", 37, 16, 6, 2);
+  r("#dff6ff", 46, 16, 6, 2);
+  r(dark, 41, 24, 6, 1);
+  disc(ctx, "#3f8fb8", 44, 48, 8);
+  disc(ctx, "#bfefff", 44, 48, 6);
+  disc(ctx, "#ffffff", 44, 48, 3);
+  // Him, from behind, with sparks coming off the bench.
+  shape(ctx, "#0a0b10", 0, 0, [[18, 86], [20, 72], [27, 68], [37, 68], [43, 73], [54, 80], [53, 83], [40, 80], [42, 86]]);
+  disc(ctx, "#0a0b10", 32, 62, 6);
+  r("#3a2a20", 0, 84, 88, 4);
+  for (let i = 0; i < 34; i += 1) {
+    const angle = -random() * Math.PI;
+    const out = 2 + random() * 17;
+    r(["#ffffff", "#ffd98a", "#ff9a3c"][i % 3], Math.round(57 + Math.cos(angle) * out), Math.round(82 + Math.sin(angle) * out), 1, 1);
+  }
+  r("#ffffff", 56, 80, 3, 3);
+  r("#0c0f17", 0, 88, 88, 32);
+  title(ctx, "#e9c04c", "IRON", 20, 92, 3);
+  title(ctx, "#d4434a", "MAN", 32, 109);
+};
+
+const POSTERS = { deadPoets, hungerGames, seeEverything, ironMan };
+export type PosterId = keyof typeof POSTERS;
+/** Movie posters, each drawn from scratch. */
+export function posterCanvas(id: PosterId) {
+  const canvas = makeCanvas(POSTER_W, POSTER_H);
+  const ctx = canvas.getContext("2d")!;
+  POSTERS[id]((color, x, y, w, h) => rect(ctx, color, x, y, w, h), ctx, seeded(11));
+  return canvas;
+}
+export const poster = (id: PosterId) => toTex(posterCanvas(id));
+
+/** Little brass plate under a poster. */
+export const plaque = (text: string, on: boolean) =>
+  art(48, 9, (r, ctx) => {
+    r(on ? "#ffe9a8" : "#5d4620", 0, 0, 48, 9);
+    r(on ? "#a81e2a" : "#2a1b0c", 1, 1, 46, 7);
+    writeText(ctx, on ? "#ffe9a8" : "#c9a24a", text, Math.round((49 - text.length * 4) / 2), 2);
   });
 
 /** What the screen shows from out in the hall, before the clips take over. */
-export const screenCard = () =>
+export const screenCard = (lines: string[]) =>
   art(136, 76, (r, ctx) => {
     r("#10131c", 0, 0, 136, 76);
-    r("#c9a24a", 18, 18, 100, 1);
-    r("#c9a24a", 18, 56, 100, 1);
-    ctx.scale(2, 2);
-    writeText(ctx, "#f4efe4", "DEAD POETS", 14, 12);
-    writeText(ctx, "#f4efe4", "SOCIETY", 20, 20);
+    r("#c9a24a", 18, 14, 100, 1);
+    r("#c9a24a", 18, 60, 100, 1);
+    lines.forEach((line, i) => title(ctx, "#f4efe4", line, Math.round((138 - line.length * 8) / 2), 39 - lines.length * 8 + i * 16));
+  });
+
+/* ---------- the bar ---------- */
+
+/** Paneled front of the bar. */
+export const barFront = () =>
+  art(42, 40, (r) => {
+    r("#5a2814", 0, 0, 42, 40);
+    r("#7c3a1e", 0, 0, 42, 3);
+    r("#3a180b", 4, 7, 34, 26);
+    r("#6b311a", 5, 8, 32, 24);
+    r("#8a4424", 5, 8, 32, 1);
+    r("#7a3a1f", 9, 12, 24, 16);
+    r("#3a180b", 0, 36, 42, 4);
+  });
+
+/** Mirror behind the bottles, with warm light along the top. */
+export const backBar = () =>
+  art(112, 46, (r) => {
+    r("#3a180b", 0, 0, 112, 46);
+    for (const x of [3, 40, 77]) {
+      r("#4c5a63", x, 3, 32, 41);
+      r("#ffce7a", x, 3, 32, 2);
+      r("#8a8064", x, 5, 32, 3);
+      r("#66747c", x + 4, 8, 3, 34);
+      r("#66747c", x + 9, 8, 1, 34);
+    }
+  });
+
+/** A row of bottles, tall and short, with see-through gaps. */
+export const bottles = (seed: number) =>
+  art(108, 14, (r, _, random) => {
+    const colors = ["#2f6b3f", "#8a4a1c", "#c9772a", "#d8d3c4", "#7a1f2c", "#2f5f9a", "#d8b13a", "#4a2a5e"];
+    for (let x = 1; x < 104; x += 6 + Math.floor(random() * 3)) {
+      const tall = 9 + Math.floor(random() * 5);
+      const color = colors[Math.floor(random() * colors.length)];
+      r(color, x, 14 - tall + 5, 5, tall - 5);
+      r(color, x + 1, 14 - tall + 3, 3, 2);
+      r(color, x + 2, 14 - tall, 1, 3);
+      r("#f3e8c8", x, 14 - Math.ceil((tall - 5) / 2) - 1, 5, 2);
+      r("rgba(255,255,255,0.4)", x + 1, 14 - tall + 6, 1, 3);
+    }
+  }, seed);
+
+export const neon = () =>
+  art(58, 14, (r, ctx) => {
+    r("#1a1016", 0, 0, 58, 14);
+    title(ctx, "#ff5a8a", "THE BAR", 1, 2);
+    for (const x of [0, 57]) rect(ctx, "#5ad8ff", x, 0, 1, 14);
+    for (const y of [0, 13]) rect(ctx, "#5ad8ff", 0, y, 58, 1);
+  });
+
+/* ---------- the bathroom ---------- */
+
+/** White tiles up to a green stripe, then paint. */
+export const tileWall = () =>
+  art(48, 88, (r) => {
+    r("#c9dcd6", 0, 0, 48, 88);
+    r("#eef1ee", 0, 44, 48, 44);
+    r("#3f7f74", 0, 40, 48, 4);
+    for (let y = 50; y < 88; y += 6) r("#c3cbc8", 0, y, 48, 1);
+    for (let row = 0; row < 8; row += 1) for (let x = (row % 2) * 6; x < 48; x += 12) r("#c3cbc8", x, 44 + row * 6, 1, 6);
+  });
+
+export const tileFloor = () =>
+  art(24, 24, (r) => {
+    r("#e6e6e0", 0, 0, 24, 24);
+    for (const [x, y] of [[0, 0], [12, 12]]) r("#2f3a40", x, y, 12, 12);
+    for (const at of [0, 12]) {
+      r("#a9aeac", at, 0, 1, 24);
+      r("#a9aeac", 0, at, 24, 1);
+    }
+  });
+
+export const showerCurtain = () =>
+  art(90, 66, (r) => {
+    r("#f0ece0", 0, 0, 90, 66);
+    for (let x = 0; x < 90; x += 9) {
+      r("#cfcabb", x, 0, 3, 66);
+      r("#fffdf5", x + 6, 0, 1, 66);
+      r("#8d949c", x + 4, 0, 1, 2);
+    }
+    for (let y = 8; y < 60; y += 14) for (let x = (y / 14) % 2 < 1 ? 6 : 15; x < 86; x += 18) {
+      r("#3f8fb8", x, y, 5, 3);
+      r("#3f8fb8", x + 5, y - 1, 2, 5);
+    }
+  });
+
+/** Falling water, a little different each frame. */
+export const rain = (frame: number) =>
+  art(20, 56, (r, _, random) => {
+    for (let i = 0; i < 46; i += 1) r(i % 3 ? "#bfe4f5" : "#ffffff", Math.floor(random() * 20), Math.floor(random() * 52), 1, 4);
+  }, 40 + frame);
+
+export const tubTop = () =>
+  art(90, 24, (r) => {
+    r("#f7f8f6", 0, 0, 90, 24);
+    r("#b9c4c6", 5, 4, 80, 16);
+    r("#d3dcdc", 6, 6, 78, 14);
+    r("#6d777c", 72, 12, 3, 3);
+  });
+
+/** Looking down into the toilet. The water spins when it flushes. */
+export const bowl = (spin: number | null) =>
+  art(16, 20, (r, ctx) => {
+    r("#f7f8f6", 0, 0, 16, 20);
+    disc(ctx, "#c3cccd", 8, 10, 7);
+    disc(ctx, "#6fb4cf", 8, 10, 5);
+    if (spin === null) {
+      r("#a9dcec", 5, 8, 3, 1);
+      return;
+    }
+    for (let i = 0; i < 14; i += 1) {
+      const angle = spin * 1.6 + i * 0.5;
+      r("#f2fbff", Math.round(8 + Math.cos(angle) * (5 - i * 0.33)), Math.round(10 + Math.sin(angle) * (5 - i * 0.33)), 1, 1);
+    }
+    r("#24506a", 7, 9, 2, 2);
+  });
+
+export const basin = () =>
+  art(20, 34, (r, ctx) => {
+    r("#f1eee6", 0, 0, 20, 34);
+    disc(ctx, "#c3cccd", 9, 17, 8);
+    disc(ctx, "#dfe6e6", 9, 17, 7);
+    r("#59636a", 8, 16, 2, 2);
+  });
+
+export const vanity = () =>
+  art(34, 30, (r) => {
+    r("#3f5f6b", 0, 0, 34, 30);
+    for (const x of [2, 18]) {
+      r("#304a55", x, 3, 14, 24);
+      r("#4c7180", x + 1, 4, 12, 22);
+    }
+    r("#d9b45c", 14, 13, 1, 4);
+    r("#d9b45c", 19, 13, 1, 4);
+  });
+
+export const switchPlate = (on: boolean) =>
+  art(6, 8, (r) => {
+    r("#f7f4ea", 0, 0, 6, 8);
+    r("#b9b3a4", 2, 2, 2, 4);
+    r("#ffffff", 2, on ? 2 : 4, 2, 2);
+  });
+
+export const towel = () =>
+  art(18, 26, (r) => {
+    r("#8d949c", 0, 0, 18, 1);
+    r("#c8553d", 1, 1, 16, 25);
+    r("#e07a60", 3, 1, 2, 25);
+    r("#f4e4c8", 1, 19, 16, 3);
+  });
+
+/** Him, for the mirror. */
+export const reflection = () =>
+  art(30, 68, (r, ctx) => {
+    r("#17131a", 8, 0, 14, 7);
+    r("#17131a", 7, 3, 16, 6);
+    r("#b0764e", 9, 6, 12, 13);
+    r("#c08a60", 10, 7, 5, 6);
+    r("#17131a", 9, 5, 12, 2);
+    r("#17131a", 10, 9, 4, 1);
+    r("#17131a", 16, 9, 4, 1);
+    r("#ffffff", 11, 11, 3, 2);
+    r("#ffffff", 16, 11, 3, 2);
+    r("#2a1a14", 12, 11, 1, 2);
+    r("#2a1a14", 17, 11, 1, 2);
+    r("#8d5636", 14, 13, 2, 2);
+    r("#7a3f34", 12, 16, 6, 1);
+    r("#a06a45", 12, 19, 6, 3);
+    shape(ctx, "#232a44", 0, 0, [[4, 24], [10, 21], [20, 21], [26, 24], [28, 48], [23, 48], [22, 34], [22, 50], [8, 50], [8, 34], [7, 48], [2, 48]]);
+    r("#39426a", 10, 21, 10, 2);
+    r("#1b1d27", 8, 50, 6, 18);
+    r("#1b1d27", 16, 50, 6, 18);
   });

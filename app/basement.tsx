@@ -2,8 +2,10 @@
 
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import type { BasementAudio } from "./basement-audio";
+import { posterCanvas } from "./basement-art";
 import { BasementScene, type Deed, type Move } from "./basement-scene";
 import type { Zone } from "./basement-world";
+import { MOVIES } from "./movies";
 import { YouTube } from "./youtube";
 
 const KEYS: Record<string, Move> = {
@@ -19,24 +21,12 @@ const PADS: { move: Move; control: string; label: string; path: string }[] = [
 const CONTROLS = [
   ["WASD", "walk and turn"],
   ["Drag", "look around"],
-  ["X", "doors and seats"],
+  ["X", "use what's in front of you"],
+  ["Click", "posters, taps, anything"],
   ["F", "next clip"],
   ["G", "last clip"],
   ["Esc", "back upstairs"],
   ["H", "hide this"],
-];
-const DEEDS: Record<Deed, string> = { open: "Open the door", close: "Close the door", sit: "Sit down", stand: "Get up" };
-
-/** Scenes from Dead Poets Society, played from YouTube. */
-const CLIPS = [
-  { id: "vi0Lbjs5ECI", name: "Carpe diem" },
-  { id: "YNa9eUI7nmc", name: "Rip it out" },
-  { id: "sweOwsb4rp8", name: "Standing on the desk" },
-  { id: "tNovBd56Nk4", name: "What will your verse be?" },
-  { id: "xCpU0J97irg", name: "The barbaric yawp" },
-  { id: "nJ_htuCMCqM", name: "Conformity" },
-  { id: "TCfZ0WXeQXs", name: "O Captain! My Captain!" },
-  { id: "ye4KFyWu2do", name: "The trailer" },
 ];
 const [CLIP_W, CLIP_H] = [960, 540];
 
@@ -59,21 +49,37 @@ export function Basement({ audio, muted, onExit }: { audio: BasementAudio; muted
   const movieRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<BasementScene | null>(null);
   const leaveRef = useRef(onExit);
-  const dragRef = useRef<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; moved: number } | null>(null);
   const failsRef = useRef(0);
   const [zone, setZone] = useState<Zone>("stairs");
   const [deed, setDeed] = useState<Deed | null>(null);
   const [saying, setSaying] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>("Hold W to go down");
-  const [clip, setClip] = useState(0);
+  const [show, setShow] = useState({ movie: 0, clip: 0 });
+  const [posters] = useState(() => MOVIES.map(({ poster }) => posterCanvas(poster).toDataURL()));
   const [broken, setBroken] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const inTheater = zone === "theater";
+  const movie = MOVIES[show.movie];
+  const clip = movie.clips[show.clip];
+  const seated = deed?.id === "stand";
 
   const changeClip = (by: number) => {
     setBroken(false);
-    setClip((now) => (now + by + CLIPS.length) % CLIPS.length);
+    setShow((now) => {
+      const { length } = MOVIES[now.movie].clips;
+      return { ...now, clip: (now.clip + by + length) % length };
+    });
   };
+  const playMovie = (next: number) => {
+    setBroken(false);
+    failsRef.current = 0;
+    setShow({ movie: next, clip: 0 });
+  };
+
+  useEffect(() => {
+    if (sceneRef.current) sceneRef.current.movie = show.movie;
+  }, [show.movie]);
 
   useEffect(() => {
     leaveRef.current = onExit;
@@ -96,7 +102,8 @@ export function Basement({ audio, muted, onExit }: { audio: BasementAudio; muted
     scene.onSay = setSaying;
     scene.onDeed = setDeed;
     scene.onZone = setZone;
-    scene.onLights = () => setHint("Look around. The theater is past the couches");
+    scene.onLights = () => setHint("Look around. The theater is past the couches, and the bathroom is next to it");
+    scene.onMovie = playMovie;
     scene.onLeave = () => leaveRef.current();
     const buffer = document.createElement("canvas");
     const pixels = buffer.getContext("2d")!;
@@ -185,6 +192,10 @@ export function Basement({ audio, muted, onExit }: { audio: BasementAudio; muted
     };
   };
 
+  const spot = (event: PointerEvent<HTMLCanvasElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height] as const;
+  };
   const drop = () => {
     dragRef.current = null;
   };
@@ -194,7 +205,7 @@ export function Basement({ audio, muted, onExit }: { audio: BasementAudio; muted
       ref={stageRef}
       className="nycDrive basement"
       role="application"
-      aria-label="The basement. W A S D or arrow keys to walk, X for doors and seats, F and G to change the movie clip, H to hide the controls list, Escape to go back upstairs. There is a jump scare on the stairs."
+      aria-label="The basement. W A S D or arrow keys to walk, X to use what is in front of you, click posters, taps and doors, F and G to change the movie clip, H to hide the controls list, Escape to go back upstairs. There is a jump scare on the stairs."
       tabIndex={-1}
     >
       <canvas
@@ -202,33 +213,41 @@ export function Basement({ audio, muted, onExit }: { audio: BasementAudio; muted
         aria-hidden="true"
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
-          dragRef.current = { x: event.clientX, y: event.clientY };
+          dragRef.current = { x: event.clientX, y: event.clientY, moved: 0 };
         }}
         onPointerMove={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
-          if (event.pointerType === "mouse") sceneRef.current?.aim((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
           const from = dragRef.current;
+          if (event.pointerType === "mouse") {
+            sceneRef.current?.aim(...spot(event));
+            if (!from) event.currentTarget.style.cursor = sceneRef.current?.poke(...spot(event), true) ? "pointer" : "";
+          }
           if (!from) return;
           const turn = 2.2 / Math.max(500, box.width);
           sceneRef.current?.look((from.x - event.clientX) * turn, (from.y - event.clientY) * turn);
-          dragRef.current = { x: event.clientX, y: event.clientY };
+          const moved = from.moved + Math.hypot(event.clientX - from.x, event.clientY - from.y);
+          dragRef.current = { x: event.clientX, y: event.clientY, moved };
         }}
-        onPointerUp={drop}
+        onPointerUp={(event) => {
+          // A click that wasn't a drag uses whatever it landed on.
+          if (dragRef.current && dragRef.current.moved < 8) sceneRef.current?.poke(...spot(event));
+          drop();
+        }}
         onPointerCancel={drop}
       />
       {inTheater && (
-        <div ref={movieRef} className="basementMovie" data-seated={deed === "stand"} style={{ width: CLIP_W, height: CLIP_H }}>
+        <div ref={movieRef} className="basementMovie" data-seated={seated} style={{ width: CLIP_W, height: CLIP_H }}>
           {broken ? (
             <p>The clips aren&apos;t loading right now</p>
           ) : (
             <YouTube
-              key={CLIPS[clip].id}
-              id={CLIPS[clip].id}
-              title={`Dead Poets Society: ${CLIPS[clip].name}`}
+              key={clip.id}
+              id={clip.id}
+              title={`${movie.name}: ${clip.name}`}
               muted={muted}
               onEnd={(failed) => {
                 failsRef.current = failed ? failsRef.current + 1 : 0;
-                if (failsRef.current >= CLIPS.length) setBroken(true);
+                if (failsRef.current >= movie.clips.length) setBroken(true);
                 else changeClip(1);
               }}
             />
@@ -238,7 +257,7 @@ export function Basement({ audio, muted, onExit }: { audio: BasementAudio; muted
       <button type="button" className="pixelButton nycExit" onClick={onExit}>
         Back upstairs
       </button>
-      <div className="nycControls" hidden={deed === "stand"}>
+      <div className="nycControls" hidden={seated}>
         <button type="button" className="pixelButton" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>
           {showControls ? "Hide controls" : "Controls"}
         </button>
@@ -260,14 +279,25 @@ export function Basement({ audio, muted, onExit }: { audio: BasementAudio; muted
       )}
       {deed && (
         <button type="button" className="pixelButton nycHop" onPointerDown={(event) => event.preventDefault()} onClick={() => sceneRef.current?.act()}>
-          {DEEDS[deed]} <kbd>X</kbd>
+          {deed.label} <kbd>X</kbd>
         </button>
       )}
-      {hint && !saying && <p className="nycHint">{hint}</p>}
+      {hint && !saying && !inTheater && <p className="nycHint">{hint}</p>}
+      {inTheater && (
+        <div className="basementPosters" data-seated={seated} role="group" aria-label="Pick a movie">
+          {MOVIES.map(({ name, rating }, i) => (
+            <button key={name} type="button" aria-pressed={i === show.movie} aria-label={`Play ${name}${rating ? `, rated ${rating}` : ""}`} onClick={() => playMovie(i)}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- drawn on the page, nothing to load */}
+              <img src={posters[i]} alt="" />
+              {rating && <span>{rating}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       {inTheater && (
         <div className="basementClip" role="status">
           <span>
-            Dead Poets Society: <b>{CLIPS[clip].name}</b>
+            {movie.name}: <b>{clip.name}</b>
           </span>
           <button type="button" className="pixelButton" onClick={() => changeClip(-1)}>
             Last
@@ -277,7 +307,7 @@ export function Basement({ audio, muted, onExit }: { audio: BasementAudio; muted
           </button>
         </div>
       )}
-      <div className="nycPedals" hidden={deed === "stand"}>
+      <div className="nycPedals" hidden={seated}>
         {PADS.map(({ move, control, label, path }) => (
           <button key={move} type="button" aria-label={label} data-control={control} {...hold(move)}>
             <svg viewBox="0 0 7 7" aria-hidden="true">

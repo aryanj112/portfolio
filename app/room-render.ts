@@ -77,6 +77,12 @@ export class RoomRenderer {
     return [this.turn([o[0] - x, o[1] - y, o[2] - z]), this.turn(u), this.turn(v)];
   }
 
+  /** The way a spot on the screen looks out into the world. Straight ahead is 1 long. */
+  ray(px: number, py: number): Vec {
+    const [a, b] = [(px - this.w / 2) / this.eye.focal, (py - this.h / 2) / this.eye.focal];
+    return this.ahead.map((value, i) => value + this.right[i] * a + this.low[i] * b) as Vec;
+  }
+
   panel(panel: Panel) {
     const { w, h, color, depth, lit, eye } = this;
     const { n, o, tex } = panel;

@@ -3967,6 +3967,46 @@ iframe {
   transform: translateX(-50%);
 }
 
+/* Pick a movie by its poster, also from a seat. */
+.basementPosters {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+}
+
+.basementPosters button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding: 0;
+  border: 3px solid #5d4620;
+  background: #1a0d0a;
+  color: #ffd98a;
+  font: inherit;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.basementPosters button[aria-pressed="true"],
+.basementPosters button:hover {
+  border-color: #ffd98a;
+}
+
+.basementPosters img {
+  display: block;
+  width: 66px;
+  height: 90px;
+  image-rendering: pixelated;
+}
+
+/* Out of the way of the movie. */
+.basementPosters[data-seated="true"] img {
+  width: 44px;
+  height: 60px;
+}
+
 .basementClip {
   position: absolute;
   bottom: 12px;
@@ -4071,6 +4111,18 @@ iframe {
 
   .basement [data-seated="true"] ~ .nycHop {
     bottom: 134px;
+  }
+
+  .basementPosters {
+    top: 72px;
+    left: 12px;
+    right: auto;
+  }
+
+  .basementPosters img,
+  .basementPosters[data-seated="true"] img {
+    width: 55px;
+    height: 75px;
   }
 
   .basementClip {
