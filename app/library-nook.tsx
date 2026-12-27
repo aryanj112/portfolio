@@ -9,7 +9,7 @@ import { TREE_HIT } from "./christmas-room";
 import { DreamCloud } from "./dream-cloud";
 import { type CarId, cars, FRONT_DOOR } from "./driveway";
 import { libraryBooks } from "./library-books";
-import { HATCH, hitRect, LibraryScene, type Room, ROOMS } from "./library-scene";
+import { HATCH, hitRect, LibraryScene, type Room, ROOMS, type Spot } from "./library-scene";
 import { MusicAudio, type PieceId } from "./music-audio";
 import { musicCds, musicVinyls } from "./music-cds";
 import { isElectric, isGuitar, type MusicItem, type MusicItemId, musicItems, type PortraitId } from "./music-room";
@@ -65,6 +65,9 @@ export function LibraryNook() {
   /** The circle that closes on one place and opens on the next. */
   const [iris, setIris] = useState<"close" | "open" | null>(null);
   const [saying, setSaying] = useState(false);
+  /** What the up or down key would use right now. */
+  const [near, setNear] = useState<Spot | null>(null);
+  const useSpotRef = useRef<(spot: Spot) => void>(() => {});
   const away = driving !== null || basement !== null;
   const bubbleRef = useRef<HTMLParagraphElement>(null);
   /** The house stops drawing while he is out in the car or down in the basement. */
@@ -126,6 +129,7 @@ export function LibraryNook() {
     };
 
     let last = performance.now();
+    let hinted: Spot | null = null;
     const render = (now: number) => {
       if (awayRef.current) {
         last = now;
@@ -143,6 +147,10 @@ export function LibraryNook() {
         }
       } else scene.stroll(Math.min(frameMs, 50));
       last = now;
+      if (scene.hint !== hinted) {
+        hinted = scene.hint;
+        setNear(hinted);
+      }
       const toward = mapTargetRef.current - zoom;
       zoom = still ? mapTargetRef.current : zoom + Math.sign(toward) * Math.min(Math.abs(toward), frameMs / MAP_ZOOM_MS);
       if (zoom === 0) {
@@ -207,7 +215,7 @@ export function LibraryNook() {
     };
   }, []);
 
-  // WASD or arrow keys walk him around the house.
+  // WASD or arrow keys walk him around the house, and up or down uses what he is next to.
   useEffect(() => {
     if (away || mapOpen) return;
     const held = new Set<"left" | "right">();
@@ -223,13 +231,25 @@ export function LibraryNook() {
       if (event.metaKey || event.ctrlKey || event.altKey || dialogRef.current?.open) return;
       const side = sideFor(event.code);
       const up = event.code === "KeyW" || event.code === "ArrowUp";
-      if ((event.code === "KeyS" || event.code === "ArrowDown") && sceneRef.current?.stepDown()) event.preventDefault();
-      if (!side && !up) return;
+      const down = event.code === "KeyS" || event.code === "ArrowDown";
+      // Space still presses a button that has the focus.
+      const hop = event.code === "Space" && !(event.target as Element).closest?.("button, a, input");
+      const nearby = sceneRef.current?.nearby ?? null;
+      if (down) {
+        if (nearby === "hatch") {
+          event.preventDefault();
+          if (!event.repeat) useSpotRef.current(nearby);
+        } else if (sceneRef.current?.stepDown()) event.preventDefault();
+        return;
+      }
+      if (!side && !up && !hop) return;
       event.preventDefault();
       if (event.repeat) return;
       if (side) {
         held.add(side);
         move();
+      } else if (up && nearby && nearby !== "hatch") {
+        useSpotRef.current(nearby);
       } else if (sceneRef.current?.jump() === false) {
         audioRef.current?.stop();
         setPlaying(null);
@@ -337,6 +357,18 @@ export function LibraryNook() {
       }),
     );
   };
+
+  const openWishlist = () => sceneRef.current?.visitTree(() => openCard({ kind: "wishlist" }));
+
+  useEffect(() => {
+    useSpotRef.current = (spot) => {
+      if (iris) return;
+      if (spot === "door") goTo("christmas");
+      else if (spot === "tree") openWishlist();
+      else if (spot === "hatch") goDown();
+      else getIn(spot);
+    };
+  });
 
   const comeUp = () =>
     closeOn(() => {
@@ -567,9 +599,13 @@ export function LibraryNook() {
             aria-label={`Drive the ${label} around New York`}
             style={place(hit)}
             onClick={() => getIn(id)}
+            data-near={near === id || undefined}
             {...hover(id)}
           >
-            <span aria-hidden="true">{`Drive the ${label}`}</span>
+            <span aria-hidden="true">
+              {near === id && <kbd>W</kbd>}
+              {`Drive the ${label}`}
+            </span>
           </button>
         ))}
         <button
@@ -579,9 +615,13 @@ export function LibraryNook() {
           aria-label="Go inside"
           style={place(FRONT_DOOR)}
           onClick={() => goTo("christmas")}
+          data-near={near === "door" || undefined}
           {...hover("door")}
         >
-          <span aria-hidden="true">Go inside</span>
+          <span aria-hidden="true">
+            {near === "door" && <kbd>W</kbd>}
+            Go inside
+          </span>
         </button>
       </div>
 
@@ -592,9 +632,16 @@ export function LibraryNook() {
           data-side="left"
           aria-label="Open my Christmas 2026 wishlist"
           style={place(TREE_HIT)}
-          onClick={() => sceneRef.current?.visitTree(() => openCard({ kind: "wishlist" }))}
+          onClick={openWishlist}
+          data-near={near === "tree" || undefined}
           {...hover("tree")}
-        />
+        >
+          {near === "tree" && (
+            <span aria-hidden="true">
+              <kbd>W</kbd>Open my wishlist
+            </span>
+          )}
+        </button>
       </div>
 
       <div {...roomProps("library")}>
@@ -615,8 +662,11 @@ export function LibraryNook() {
             </button>
           );
         })}
-        <button type="button" className="nookItem" data-side={sideOf(HATCH)} aria-label="Go down to the basement" style={place(HATCH)} onClick={goDown} {...hover("hatch")}>
-          <span aria-hidden="true">Basement... go down?</span>
+        <button type="button" className="nookItem" data-side={sideOf(HATCH)} aria-label="Go down to the basement" style={place(HATCH)} onClick={goDown} data-near={near === "hatch" || undefined} {...hover("hatch")}>
+          <span aria-hidden="true">
+            {near === "hatch" && <kbd>S</kbd>}
+            Basement... go down?
+          </span>
         </button>
       </div>
 

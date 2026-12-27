@@ -3228,8 +3228,18 @@ iframe {
   right: 0;
 }
 
-.nookItem:focus-visible span {
+.nookItem:focus-visible span,
+.nookItem[data-near] span {
+  z-index: 3;
   opacity: 1;
+}
+
+.nookItem kbd {
+  margin-right: 8px;
+  padding: 0 6px 2px;
+  background: #3a180a;
+  color: #ffe9a8;
+  font: inherit;
 }
 
 .nookArrow,

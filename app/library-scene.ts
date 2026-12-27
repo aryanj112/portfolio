@@ -1,4 +1,4 @@
-import { drawChristmasLife, drawChristmasRoom, TREE_STAND_X } from "./christmas-room";
+import { drawChristmasLife, drawChristmasRoom, TREE_HIT, TREE_STAND_X } from "./christmas-room";
 import { cars, drawDriveway, drawDrivewaySky, drawHeadlights, drawSnowfall, type CarId, FACADE_X, FRONT_DOOR } from "./driveway";
 import type { LibraryBook } from "./library-books";
 import { drawHouse, type HouseFrame } from "./house-exterior";
@@ -37,6 +37,14 @@ const HOMES: Record<Room, number> = { driveway: 247, christmas: 146, library: 22
 /** The trapdoor in the library floor, and where he stands to open it. */
 export const HATCH: Rect = { x: 34, y: 149, w: 46, h: 15 };
 const HATCH_STAND_X = 92;
+/** What the up and down keys can use, and how close he has to be. */
+export type Spot = CarId | "tree" | "door" | "hatch";
+const SPOTS: { id: Spot; room: Room; from: number; to: number }[] = [
+  ...cars.map(({ id, hit }) => ({ id, room: "driveway" as const, from: hit.x - 6, to: hit.x + hit.w + 6 })),
+  { id: "door", room: "driveway", from: FRONT_DOOR.x - 10, to: FRONT_DOOR.x + FRONT_DOOR.w + 10 },
+  { id: "tree", room: "christmas", from: TREE_HIT.x, to: TREE_STAND_X + 10 },
+  { id: "hatch", room: "library", from: HATCH.x - 8, to: HATCH_STAND_X + 8 },
+];
 /** The ladder's rail, how high he rides, and how fast it has to hit the end to throw him off. */
 const RAIL = [16, 304];
 const RIDE_Y = FEET_Y - 52;
@@ -495,6 +503,8 @@ export class LibraryScene {
   private hatchOpen = false;
   /** Which way the keyboard is walking him. */
   private walking: -1 | 0 | 1 = 0;
+  /** The keyboard is moving him, so point out what the keys can use. */
+  private steered = false;
   /** Called when he walks through a doorway on his own. */
   onRoom: (room: Room) => void = () => {};
   private fallSpeed: number | null = null;
@@ -628,6 +638,7 @@ export class LibraryScene {
     const carryOn = this.interrupt();
     this.panned = null;
     this.walking = direction;
+    this.steered = true;
     // Hop off the ladder if he was up there.
     if (this.y < FEET_Y && this.fallSpeed === null) this.fallSpeed = 0;
     return carryOn;
@@ -635,6 +646,21 @@ export class LibraryScene {
 
   private get nearLadder() {
     return this.room === "library" && this.y >= FEET_Y && this.held === null && Math.abs(this.x - this.at(this.ladderX)) < 15;
+  }
+
+  /** What he is standing next to. */
+  get nearby(): Spot | null {
+    if (this.grabbed || this.inCar || this.hatchOpen || this.ride || this.held !== null) return null;
+    if (this.dropping || this.fallSpeed !== null || this.y < FEET_Y) return null;
+    const x = this.x - this.origin(this.room);
+    const middle = ({ from, to }: (typeof SPOTS)[number]) => Math.abs(x - (from + to) / 2);
+    const close = SPOTS.filter(({ room, from, to }) => room === this.room && x >= from && x <= to);
+    return close.sort((a, b) => middle(a) - middle(b))[0]?.id ?? null;
+  }
+
+  /** The same, but only while the keyboard is moving him. */
+  get hint() {
+    return this.steered ? this.nearby : null;
   }
 
   /** Climb back down the ladder. Returns false if he isn't on it. */
@@ -675,6 +701,7 @@ export class LibraryScene {
     const { walking, nearLadder } = this;
     const carryOn = this.interrupt();
     this.walking = walking;
+    this.steered = true;
     if (nearLadder) {
       this.ladderTarget = this.ladderX;
       this.ride = { speed: 0, down: false };
@@ -1070,6 +1097,7 @@ export class LibraryScene {
     this.inCar = null;
     this.hatchOpen = false;
     this.walking = 0;
+    this.steered = false;
     this.strapped = false;
     this.pluggedIn = false;
     this.disc = null;
@@ -1281,7 +1309,7 @@ export class LibraryScene {
       if (room === "driveway" && !whole) ctx.drawImage(this.sky, ext.left, ext.top);
       ctx.drawImage(this.backdrops[room], ext.left, ext.top);
       if (room === "driveway") this.drawYard(ctx);
-      else if (room === "christmas") drawChristmasLife(ctx, this.still ? 400 : this.time, this.hovered === "tree", ext);
+      else if (room === "christmas") drawChristmasLife(ctx, this.still ? 400 : this.time, (this.hovered ?? this.hint) === "tree", ext);
       else if (room === "library") this.drawLibrary(ctx, ext);
       else this.drawMusic(ctx);
       ctx.restore();
@@ -1318,8 +1346,8 @@ export class LibraryScene {
   }
 
   private drawYard(ctx: Ctx) {
-    drawHeadlights(ctx, this.inCar ?? this.hovered);
-    if (this.hovered === "door") this.drawBrackets(ctx, FRONT_DOOR);
+    drawHeadlights(ctx, this.inCar ?? this.hovered ?? this.hint);
+    if ((this.hovered ?? this.hint) === "door") this.drawBrackets(ctx, FRONT_DOOR);
   }
 
   private drawHatch(ctx: Ctx) {
@@ -1343,7 +1371,7 @@ export class LibraryScene {
     rect(ctx, "#8b8f98", x + w / 2 - 4, y + h - 5, 8, 1);
     rect(ctx, "#8b8f98", x + w / 2 - 4, y + h - 5, 1, 3);
     rect(ctx, "#8b8f98", x + w / 2 + 3, y + h - 5, 1, 3);
-    if (this.hovered === "hatch") this.drawBrackets(ctx, HATCH);
+    if ((this.hovered ?? this.hint) === "hatch") this.drawBrackets(ctx, HATCH);
   }
 
   private drawLibrary(ctx: Ctx, ext: Extent) {
