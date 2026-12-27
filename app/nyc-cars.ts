@@ -17,7 +17,7 @@ const wheels = (outer: number, front: number, back: number, size: number) =>
     ...pair((x) => block("#a9b0bb", x, [y - size / 4, y + size / 4], [size / 4, (size * 3) / 4]), outer - 2, outer + 0.15),
   ]);
 
-export type TrafficId = "cab" | "black" | "white" | "gray" | "blue" | "bus";
+export type TrafficId = "cab" | "black" | "white" | "gray" | "blue" | "bus" | "cable" | "semi";
 const sedan = (color: string): Block[] => [
   ...wheels(6.6, 8, -8, 4.6),
   block(color, [-6.2, 6.2], [-13, 13], [1.8, 6.8], { front: 0.8, back: 0.4 }),
@@ -79,6 +79,31 @@ const MODELS: Record<CarId | TrafficId, Block[]> = {
   white: sedan("#dfe3e8"),
   gray: sedan("#7d8794"),
   blue: sedan("#34568c"),
+  // A San Francisco cable car, open at the front.
+  cable: [
+    block("#17171c", [-5, 5], [-15, 15], [0.6, 2.4]),
+    block("#8e2230", [-6.4, 6.4], [-18, 18], [2.4, 6.4]),
+    block("#d9a441", [-6.5, 6.5], [-18.1, 18.1], [6.4, 7]),
+    block("#2b3a33", [-6, 6], [-17, 4], [7, 13]),
+    ...pair((x) => block("#d9a441", x, [16.6, 17.4], [7, 13]), 5.4, 6.2),
+    ...pair((x) => block("#d9a441", x, [9.6, 10.4], [7, 13]), 5.4, 6.2),
+    block("#e8dcc0", [-6.9, 6.9], [-18.6, 18.6], [13, 14.2]),
+    block("#8e2230", [-3.6, 3.6], [-15, 15], [14.2, 16.4], { side: 0.6 }),
+    ...pair((x) => glow("#ff3b30", x, [-18.3, -17.9], [3.4, 5]), 4.4, 5.8),
+    glow("#fff6d8", [-1.4, 1.4], [17.9, 18.4], [3.6, 5.8]),
+  ],
+  semi: [
+    ...wheels(7.8, 24, -12, 5.4),
+    ...wheels(7.8, 14, -19, 5.4),
+    block("#d8dde4", [-7.6, 7.6], [-26, 12], [4.6, 23]),
+    block("#c8323c", [-7.7, 7.7], [-26.1, 12.1], [12, 15]),
+    block("#23262e", [-6.8, 6.8], [-26, 26], [2, 4.6]),
+    block("#c8323c", [-7, 7], [14, 27], [4.6, 11]),
+    block("#c8323c", [-7, 7], [14, 23], [11, 18], { front: 1.4 }),
+    block("#1b2533", [-6.2, 6.2], [15, 22.6], [12, 16], { front: 0.8 }),
+    ...pair((x) => glow("#ff3b30", x, [-26.4, -26], [5, 7]), 5, 7),
+    ...pair((x) => glow("#fff6d8", x, [26.9, 27.3], [5.4, 7.4]), 4.4, 6.6),
+  ],
   bus: [
     ...wheels(7.8, 14, -13, 5),
     block("#e4e8ee", [-7.4, 7.4], [-23, 23], [2, 7]),

@@ -1,9 +1,21 @@
+import { type PlaceId, ROAD, type Spot, type Traffic, type World, within } from "./drive-world";
 import type { CarId } from "./driveway";
-import { type Ctx, rect, type Rect, seeded } from "./nook-pixels";
-import { comet, drawPerson, drawScreens, makeCanvas, grudge, render } from "./nyc-art";
-import { drawCar3d, drawShadow3d, type TrafficId } from "./nyc-cars";
-import { Renderer, type Tex, toTex, TRACK } from "./nyc-render";
-import { AVENUES, backToLand, bridgeCables, getWorld, MINI, ROAD, STREETS, type World } from "./nyc-world";
+import { buildHighway } from "./highway";
+import { type Ctx, rect, type Rect } from "./nook-pixels";
+import { comet, drawScreens, grudge, makeCanvas, render } from "./nyc-art";
+import { drawCar3d, drawShadow3d } from "./nyc-cars";
+import { Renderer, toTex, TRACK } from "./nyc-render";
+import { buildNewYork } from "./nyc-world";
+import { buildSanFrancisco } from "./sf-world";
+
+const BUILD: Record<PlaceId, () => World> = { ny: buildNewYork, road: buildHighway, sf: buildSanFrancisco };
+const built = new Map<PlaceId, World>();
+/** A city takes a moment to build, so each one is kept between drives (tire tracks included). */
+function getPlace(id: PlaceId) {
+  const world = built.get(id) ?? BUILD[id]();
+  built.set(id, world);
+  return world;
+}
 
 export type Control = "gas" | "brake" | "left" | "right";
 
@@ -21,12 +33,6 @@ const FLAT_MS = 1900;
 const POP_MS = 500;
 const CAMERA = { back: 70, up: 20 };
 
-/** A car keeping to its lane: `line` is an avenue (going up or down) or a street (going across). */
-type Traffic = {
-  id: TrafficId; across: boolean; line: number; at: number; from: number; to: number;
-  heading: 1 | -1; speed: number; cruise: number; half: number; x: number; y: number; angle: number;
-};
-type Walker = { x: number; y: number; from: number; to: number; way: 1 | -1; scared: number; frames: Tex[] };
 type Giant = { x: number; y: number; from: { x: number; y: number }; to: { x: number; y: number }; air: number | null; rest: number; hurt: number };
 type Flyer = { x: number; y: number; z: number; vx: number; vy: number };
 
@@ -34,74 +40,21 @@ type Flyer = { x: number; y: number; z: number; vx: number; vy: number };
 const LIGHT_MS = 6000;
 const LIGHT_GAP = 1400;
 
-
-function makeTraffic(): Traffic[] {
-  const random = seeded(55);
-  const kinds: TrafficId[] = ["cab", "cab", "cab", "black", "white", "gray", "blue", "bus"];
-  const cars: Traffic[] = [];
-  /** Spread some cars along one avenue or street, half going each way. */
-  const fill = (across: boolean, line: number, from: number, to: number, count: number) => {
-    for (let i = 0; i < count; i += 1) {
-      const id = kinds[Math.floor(random() * kinds.length)];
-      cars.push({
-        id, across, line, from, to,
-        at: from + ((i + 0.2 + random() * 0.5) * (to - from)) / count,
-        heading: i % 2 ? 1 : -1,
-        speed: 40,
-        cruise: 38 + random() * 22,
-        half: id === "bus" ? 24 : 14,
-        x: 0, y: 0, angle: 0,
-      });
-    }
-  };
-  const down = (avenue: number, from: number, to: number, count: number) => fill(false, avenue, STREETS[from] + 24, STREETS[to] + 24, count);
-  // Midtown is busy; the avenues farther out only see a car now and then.
-  down(3, 20, 35, 11);
-  down(4, 20, 35, 12);
-  down(5, 9, 35, 18);
-  down(6, 9, 36, 13);
-  down(7, 9, 35, 7);
-  down(2, 9, 37, 8);
-  down(1, 0, 36, 6);
-  for (const street of [21, 22, 23, 24, 25, 26, 28, 30, 33]) fill(true, street, AVENUES[0] + 24, AVENUES[8] + 24, 5);
-  return cars;
-}
-
-function makeWalkers(): Walker[] {
-  const random = seeded(8);
-  const looks = ["#c8323c", "#3b6ea5", "#d9a441", "#2f7043", "#8a5aa8", "#e8e2d4"].flatMap((coat) =>
-    [true, false].map((umbrella) =>
-      [false, true].map((step) => {
-        const canvas = makeCanvas(18, 22);
-        drawPerson(canvas.getContext("2d")!, 7, 22, coat, umbrella, step);
-        return toTex(canvas);
-      }),
-    ),
-  );
-  return Array.from({ length: 170 }, (_, i) => {
-    // Two out of three are in Midtown; the rest are scattered from Harlem to the Village.
-    const row = i % 3 ? 20 + Math.floor(random() * 8) : 9 + Math.floor(random() * 26);
-    const from = AVENUES[1 + Math.floor(random() * 6)] + ROAD + 4;
-    return {
-      x: from + random() * 140,
-      y: random() > 0.5 ? STREETS[row] + ROAD + 4 : STREETS[row] - 4,
-      from,
-      to: from + 144,
-      way: random() > 0.5 ? (1 as const) : (-1 as const),
-      scared: 0,
-      frames: looks[Math.floor(random() * looks.length)],
-    };
-  });
-}
+/** Driving out of one place and into the next: fade out, swap, fade in. */
+const FADE_MS = 420;
 
 export class DriveScene {
   readonly keys = new Set<Control>();
   /** AC/DC is on: bring out Comet and Grudge. */
   heroes = false;
   /** Called the first time each landmark is reached, and whenever another one comes near. */
-  onLandmark: (name: string | null, found: number) => void = () => {};
+  onLandmark: (name: string | null, found: number, total: number) => void = () => {};
+  onStreet: (name: string) => void = () => {};
+  onPlace: (place: PlaceId) => void = () => {};
 
-  private readonly world: World = getWorld();
+  private world: World = getPlace("ny");
+  private trip: { to: PlaceId; arrive: Spot; time: number; there: boolean } | null = null;
+  private streetName = "";
   private readonly renderer = new Renderer();
   private readonly flying = [0, 1].map((beat) => toTex(render(comet(beat))));
   private readonly giantPoses = {
@@ -111,8 +64,8 @@ export class DriveScene {
   };
   private readonly found = new Set<string>();
   private near: string | null = null;
-  private x = AVENUES[5] + 35;
-  private y = STREETS[23] + 130;
+  private x = this.world.start.x;
+  private y = this.world.start.y;
   private vx = 0;
   private vy = 0;
   private angle = 0;
@@ -125,8 +78,6 @@ export class DriveScene {
   private readonly frame = makeCanvas(1, 1);
   private flame: { x: number; y: number; z: number; age: number }[] = [];
   private trackGap = 0;
-  private readonly traffic: Traffic[] = makeTraffic();
-  private readonly walkers: Walker[];
   private giant: Giant | null = null;
   private flyer: Flyer | null = null;
   private flat = 0;
@@ -138,11 +89,35 @@ export class DriveScene {
     private readonly car: CarId,
     private readonly still: boolean,
   ) {
-    this.walkers = makeWalkers();
+    this.world.traffic.forEach(this.world.place);
   }
 
-  get landmarkCount() {
-    return this.world.landmarks.length;
+  /** Leaves through an exit, if the car is in one and pointed the right way. */
+  private travel(ms: number) {
+    const { trip } = this;
+    if (!trip) {
+      const exit = this.world.exits.find(({ zone }) => within(zone, this.x, this.y) && (zone.x > 0 ? this.vx > 5 : this.vx < -5));
+      if (exit) this.trip = { to: exit.to, arrive: exit.arrive, time: 0, there: false };
+      return;
+    }
+    trip.time += ms;
+    if (!trip.there && trip.time > FADE_MS + 60) {
+      trip.there = true;
+      trip.time = 0;
+      this.arrive(trip.to, trip.arrive);
+    } else if (trip.there && trip.time > FADE_MS) this.trip = null;
+  }
+
+  private arrive(place: PlaceId, { x, y, angle }: Spot) {
+    const speed = Math.max(60, Math.hypot(this.vx, this.vy));
+    this.world = getPlace(place);
+    this.world.traffic.forEach(this.world.place);
+    [this.x, this.y, this.angle, this.yaw] = [x, y, angle, angle];
+    [this.vx, this.vy] = [Math.sin(angle) * speed, -Math.cos(angle) * speed];
+    [this.giant, this.flyer, this.flame, this.flat] = [null, null, [], 0];
+    this.near = null;
+    this.onLandmark(null, 0, 0);
+    this.onPlace(place);
   }
 
   update(ms: number) {
@@ -155,6 +130,7 @@ export class DriveScene {
     this.moveHeroes(ms);
     this.lookAround();
     this.follow(dt);
+    this.travel(ms);
   }
 
   get speed() {
@@ -234,7 +210,7 @@ export class DriveScene {
   private collide() {
     const close = this.world.solids.filter((s) => this.x > s.x - 40 && this.x < s.x + s.w + 40 && this.y > s.y - 40 && this.y < s.y + s.h + 40);
     for (const end of [-7, 7]) {
-      const [toX, toY] = backToLand(this.x + Math.sin(this.angle) * end, this.y - Math.cos(this.angle) * end);
+      const [toX, toY] = this.world.contain(this.x + Math.sin(this.angle) * end, this.y - Math.cos(this.angle) * end);
       if (toX) this.bump(Math.sign(toX), 0, Math.abs(toX));
       if (toY) this.bump(0, Math.sign(toY), Math.abs(toY));
       for (const solid of close) this.pushOut(solid, end);
@@ -270,36 +246,41 @@ export class DriveScene {
   }
 
   private moveTraffic(dt: number) {
+    const { traffic, grid, place } = this.world;
     const phase = this.time % (LIGHT_MS * 2);
     const green = (across: boolean) => (across ? phase >= LIGHT_MS && phase < LIGHT_MS * 2 - LIGHT_GAP : phase < LIGHT_MS - LIGHT_GAP);
-    for (const car of this.traffic) {
+    for (const car of traffic) {
       const { across, heading, half } = car;
-      const lane = across ? STREETS[car.line] + (heading > 0 ? 35 : 13) : AVENUES[car.line] + (heading < 0 ? 35 : 13);
       let clear = true;
-      // Wait at a red light, just before the crosswalk.
-      const [first, pitch] = across ? [AVENUES[0], 200] : [STREETS[0], 168];
-      const nose = (car.at + heading * half - first) * heading;
-      const next = heading > 0 ? Math.ceil(nose / pitch) * pitch : Math.ceil((nose + ROAD) / pitch) * pitch - ROAD;
-      const toCorner = next - nose;
-      if (!green(across) && toCorner > 6 && toCorner < 24) clear = false;
+      if (grid && !green(across)) {
+        // Wait at a red light, just before the crosswalk.
+        const corners = across ? grid.avenues : grid.streets;
+        const pitch = corners[1] - corners[0];
+        const nose = (car.at + heading * half - corners[0]) * heading;
+        const next = heading > 0 ? Math.ceil(nose / pitch) * pitch : Math.ceil((nose + ROAD) / pitch) * pitch - ROAD;
+        if (next - nose > 6 && next - nose < 24) clear = false;
+      }
       // Keep a gap to the car in front, and to you.
-      for (const other of this.traffic) {
+      for (const other of traffic) {
         if (other === car || other.across !== across || other.line !== car.line || other.heading !== heading) continue;
         const gap = (other.at - car.at) * heading;
         if (gap > 0 && gap < half + other.half + 14) clear = false;
       }
-      const [mine, side] = across ? [this.x, this.y] : [this.y, this.x];
-      const ahead = (mine - car.at) * heading;
-      if (Math.abs(side - lane) < 16 && ahead > 0 && ahead < half + 95) clear = false;
+      const [sin, cos] = [Math.sin(car.angle), Math.cos(car.angle)];
+      const [dx, dy] = [this.x - car.x, this.y - car.y];
+      const ahead = dx * sin - dy * cos;
+      // Slower than you or stopped: brake. Pulling away from it: carry on.
+      const closing = car.speed > this.vx * sin - this.vy * cos - 4;
+      if (Math.abs(dx * cos + dy * sin) < 14 && ahead > 0 && ahead < half + 95 && closing) clear = false;
       car.speed += ((clear ? car.cruise : 0) - car.speed) * Math.min(1, dt * (clear ? 1.5 : 7));
       car.at += heading * car.speed * dt;
       if (car.at < car.from || car.at > car.to) {
-        car.heading = car.at < car.from ? 1 : -1;
-        car.at = Math.max(car.from, Math.min(car.to, car.at));
+        const start = car.at < car.from;
+        // City cars turn around at the end of the line; highway cars come back in at the other end.
+        if (grid) car.heading = start ? 1 : -1;
+        car.at = grid === null ? (start ? car.to : car.from) : start ? car.from : car.to;
       }
-      car.x = across ? car.at : lane;
-      car.y = across ? lane : car.at;
-      car.angle = across ? (heading * Math.PI) / 2 : heading < 0 ? 0 : Math.PI;
+      place(car);
       if (Math.abs(car.x - this.x) > 60 || Math.abs(car.y - this.y) > 60) continue;
       const body = across ? { x: car.x - half, y: car.y - 6, w: half * 2, h: 12 } : { x: car.x - 6, y: car.y - half, w: 12, h: half * 2 };
       for (const end of [-7, 7]) this.pushOut(body, end);
@@ -307,7 +288,7 @@ export class DriveScene {
   }
 
   private moveWalkers(dt: number) {
-    for (const walker of this.walkers) {
+    for (const walker of this.world.walkers) {
       // Nobody gets hit: they run off the moment a car comes close.
       if (Math.hypot(this.x - walker.x, this.y - walker.y) < 34 && Math.hypot(this.vx, this.vy) > 8) {
         walker.scared = 900;
@@ -329,7 +310,7 @@ export class DriveScene {
       const x = this.x + this.vx * 1.3 + Math.sin(angle) * gap;
       const y = this.y + this.vy * 1.3 - Math.cos(angle) * gap;
       const free = this.world.solids.every((solid: Rect) => x < solid.x - 12 || x > solid.x + solid.w + 12 || y < solid.y - 12 || y > solid.y + solid.h + 12);
-      const [offX, offY] = backToLand(x, y);
+      const [offX, offY] = this.world.contain(x, y);
       // Nothing tall between it and the car, so the fight stays in view.
       const seen = [0.25, 0.5, 0.75].every((t) => {
         const [sx, sy] = [this.x + (x - this.x) * t, this.y + (y - this.y) * t];
@@ -442,10 +423,16 @@ export class DriveScene {
       const gap = Math.hypot(this.x - x, this.y - y);
       if (gap < best) [closest, best] = [name, gap];
     }
+    const street = this.world.street(this.x, this.y, this.angle);
+    if (street && street !== this.streetName) {
+      this.streetName = street;
+      this.onStreet(street);
+    }
     if (closest === this.near) return;
     this.near = closest;
     if (closest) this.found.add(closest);
-    this.onLandmark(closest, this.found.size);
+    const { landmarks } = this.world;
+    this.onLandmark(closest, landmarks.filter(({ name }) => this.found.has(name)).length, landmarks.length);
   }
 
   draw(ctx: Ctx, viewW: number, viewH: number, mapTop: number) {
@@ -460,7 +447,7 @@ export class DriveScene {
       yaw: this.yaw,
       focal: Math.max(viewW * 0.68, viewH * 0.5),
       horizon: Math.round(viewH * 0.45 + jolt),
-    });
+    }, world.theme(this.x));
 
     const { screens } = world;
     const beat = Math.floor(this.time / 160);
@@ -471,7 +458,7 @@ export class DriveScene {
     }
 
     drawCar3d(renderer, this.car, this.x, this.y, this.angle, this.roll, Math.min(1, this.flat / POP_MS));
-    const nearby = this.traffic.filter((car) => Math.hypot(car.x - this.x, car.y - this.y) < 750);
+    const nearby = world.traffic.filter((car) => Math.hypot(car.x - this.x, car.y - this.y) < 750);
     for (const { id, x, y, angle } of nearby) drawCar3d(renderer, id, x, y, angle);
     for (const wall of world.walls) renderer.wall(wall);
     renderer.ground(world.ground, { x: this.x, y: this.y, angle: this.angle });
@@ -479,8 +466,8 @@ export class DriveScene {
     // Anything between the camera and the car would only block the view.
     const nearest = Math.max(8, this.back - 16);
     for (const { x, y, z, tex } of world.cutouts) renderer.sprite(tex, x, y, z, 1, nearest);
-    for (const [x, y, z] of bridgeCables) renderer.speck(x, y, z, 0.7, 0xffd6c4b9, 2);
-    for (const walker of this.walkers) {
+    for (const { points, color } of world.cables) for (const [x, y, z] of points) renderer.speck(x, y, z, 0.7, color, 2);
+    for (const walker of this.world.walkers) {
       const step = Math.floor(this.time / (walker.scared ? 90 : 260)) % 2;
       renderer.sprite(walker.frames[step], walker.x, walker.y, walker.scared && step ? 3 : 0, 0.9, nearest);
     }
@@ -529,6 +516,12 @@ export class DriveScene {
     ctx.drawImage(frame, 0, 0);
     ctx.globalAlpha = 1;
     this.drawMap(ctx, viewW, mapTop);
+    if (this.trip) {
+      const { there, time } = this.trip;
+      ctx.globalAlpha = Math.max(0, Math.min(1, there ? 1 - time / FADE_MS : time / FADE_MS));
+      rect(ctx, "#f4ead6", 0, 0, viewW, viewH);
+      ctx.globalAlpha = 1;
+    }
   }
 
   private drawShadows(nearby: Traffic[]) {
@@ -544,8 +537,9 @@ export class DriveScene {
   /** Flakes fill a box around the camera and wrap, so there is always snow ahead. */
   private drawSnow(camX: number, camY: number) {
     const time = this.still ? 0 : this.time;
+    const flakes = 420 * this.world.snow(this.x);
     const wrap = (value: number, size: number) => ((value % size) + size) % size;
-    for (let i = 0; i < 420; i += 1) {
+    for (let i = 0; i < flakes; i += 1) {
       const x = wrap(i * 97.3 + Math.sin(time / 900 + i) * 5 - camX, 240) - 120 + camX;
       const y = wrap(i * 61.7 - camY, 240) - 120 + camY;
       this.renderer.speck(x, y, wrap(i * 37.1 - time * 0.022, 90), 0.5, 0xffffffff, 3);
@@ -554,7 +548,7 @@ export class DriveScene {
 
   /** You on the map: a long, thin arrow with a pale tip, so it is clear which end is the front. */
   private drawArrow(ctx: Ctx, x: number, y: number) {
-    const [sin, cos] = [Math.sin(this.angle), Math.cos(this.angle)];
+    const [sin, cos] = [Math.sin(this.angle + this.world.mapTurn), Math.cos(this.angle + this.world.mapTurn)];
     const inside = (ahead: number, side: number) => ahead > -4.5 && ahead < 6.5 && Math.abs(side) < 0.5 + (6.5 - ahead) * 0.27;
     for (const outline of [true, false]) {
       for (let dy = -8; dy <= 8; dy += 1) {
@@ -569,13 +563,18 @@ export class DriveScene {
   }
 
   private drawMap(ctx: Ctx, viewW: number, mapTop: number) {
-    const { mini, landmarks } = this.world;
+    const { mini, landmarks, exits, onMap } = this.world;
     const x = viewW - mini.width - 6;
+    const dot = (color: string, wx: number, wy: number, size: number) => {
+      const [mx, my] = onMap(wx, wy);
+      rect(ctx, color, x + Math.min(mini.width - size, Math.round(mx)), mapTop + Math.round(my) - 1, size, size);
+    };
     rect(ctx, "#3a180a", x - 2, mapTop - 2, mini.width + 4, mini.height + 4);
     ctx.drawImage(mini, x, mapTop);
-    for (const { name, x: lx, y: ly } of landmarks) {
-      rect(ctx, this.found.has(name) ? "#58d07a" : "#ffd34d", x + Math.round(lx / MINI), mapTop + Math.round(ly / MINI) - 1, 1, 1);
-    }
-    this.drawArrow(ctx, x + Math.round(this.x / MINI), mapTop + Math.round(this.y / MINI));
+    for (const { name, x: lx, y: ly } of landmarks) dot(this.found.has(name) ? "#58d07a" : "#ffd34d", lx, ly, 1);
+    // The way out of town.
+    if (this.world.grid) for (const { zone } of exits) dot("#6fe3ff", zone.x + zone.w, zone.y + zone.h / 2, 2);
+    const [mx, my] = onMap(this.x, this.y);
+    this.drawArrow(ctx, x + Math.round(mx), mapTop + Math.round(my));
   }
 }

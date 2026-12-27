@@ -34,6 +34,11 @@ export type Room = (typeof ROOMS)[number];
 /** Where he reads and waits, in room pixels. */
 const READ_X = 160;
 const HOMES: Record<Room, number> = { driveway: 247, christmas: 146, library: 225, music: PLAY_X };
+/** The ladder's rail, how high he rides, and how fast it has to hit the end to throw him off. */
+const RAIL = [16, 304];
+const RIDE_Y = FEET_Y - 52;
+const RIDE_MAX = 0.62;
+const THROW_SPEED = 0.26;
 /** Within reach of the amp. */
 const AMP_X = 54;
 const CLOUD_W = 112;
@@ -478,6 +483,16 @@ export class LibraryScene {
   /** Called when he walks through a doorway on his own. */
   onRoom: (room: Room) => void = () => {};
   private fallSpeed: number | null = null;
+  /** Riding the library ladder. */
+  private ride: { speed: number; down: boolean } | null = null;
+  /** Sideways speed while he is flying through the air, or null. */
+  private flying: number | null = null;
+  /** Dropping out of the sky after a drive. */
+  private dropping = false;
+  /** When he last hit the ground hard, for the stars and the puff. */
+  private crashed = -Infinity;
+  /** Called when he lands after a drive. */
+  onLand: () => void = () => {};
 
   constructor(
     private readonly books: LibraryBook[],
@@ -589,8 +604,9 @@ export class LibraryScene {
   /** Walk him with the keyboard; 0 stops. Returns true if the music should carry on. */
   walk(direction: -1 | 0 | 1) {
     if (this.grabbed || this.inCar) return true;
-    if (direction === 0) {
-      this.walking = 0;
+    // On the ladder, left and right push it along.
+    if (direction === 0 || this.ride || this.flying !== null || this.dropping) {
+      this.walking = direction;
       return true;
     }
     const carryOn = this.interrupt();
@@ -601,24 +617,70 @@ export class LibraryScene {
     return carryOn;
   }
 
-  /** A little jump. Returns true if the music should carry on. */
+  private get nearLadder() {
+    return this.room === "library" && this.y >= FEET_Y && this.held === null && Math.abs(this.x - this.at(this.ladderX)) < 15;
+  }
+
+  /** Climb back down the ladder. Returns false if he isn't on it. */
+  stepDown() {
+    if (!this.ride) return false;
+    this.ride.down = true;
+    return true;
+  }
+
+  /** Roll the ladder along its rail with him on it. */
+  private rollLadder(ms: number, ride: { speed: number; down: boolean }) {
+    const push = ride.down ? 0 : this.walking;
+    ride.speed += push * ms * 0.0007;
+    if (!push || push * ride.speed < 0) ride.speed *= Math.exp(-ms / 260);
+    ride.speed = Math.max(-RIDE_MAX, Math.min(RIDE_MAX, ride.speed));
+    const to = this.ladderX + ride.speed * ms;
+    this.ladderX = Math.max(RAIL[0], Math.min(RAIL[1], to));
+    this.ladderTarget = this.ladderX;
+    this.x = this.at(this.ladderX);
+    this.pose = "back";
+    if (push) this.facing = push;
+    this.y = ride.down ? Math.min(FEET_Y, this.y + ms * 0.16) : Math.max(RIDE_Y, this.y - ms * 0.16);
+    if (ride.down && this.y === FEET_Y) this.ride = null;
+    else if (to !== this.ladderX) {
+      // The ladder stops at the end of the rail. He might not.
+      if (Math.abs(ride.speed) > THROW_SPEED && this.y < FEET_Y - 20) {
+        this.ride = null;
+        this.flying = ride.speed * 0.6;
+        this.fallSpeed = -0.24;
+        this.pose = "scared";
+      } else ride.speed = 0;
+    }
+  }
+
+  /** A little jump, or up the ladder if he is next to it. Returns true if the music should carry on. */
   jump() {
     if (this.still || this.grabbed || this.inCar || this.y < FEET_Y) return true;
-    const { walking } = this;
+    const { walking, nearLadder } = this;
     const carryOn = this.interrupt();
     this.walking = walking;
+    if (nearLadder) {
+      this.ladderTarget = this.ladderX;
+      this.ride = { speed: 0, down: false };
+      return carryOn;
+    }
     this.fallSpeed = -0.2;
     return carryOn;
   }
 
   /** One frame of keyboard walking, straight through the doorways. */
   stroll(ms: number) {
-    if (!this.walking || this.grabbed) return;
-    const { left, right } = this.extent();
-    const width = right - left;
+    if (!this.walking || this.grabbed || this.ride || this.flying !== null || this.dropping) return;
     this.facing = this.walking;
     this.pose = "side";
-    this.x = Math.min(width * ROOMS.length - 9, Math.max(9, this.x + this.walking * ms * 0.13));
+    this.travel(this.walking * ms * 0.13);
+  }
+
+  /** Move him sideways, into the next room if he gets that far. */
+  private travel(distance: number) {
+    const { left, right } = this.extent();
+    const width = right - left;
+    this.x = Math.min(width * ROOMS.length - 9, Math.max(9, this.x + distance));
     const room = ROOMS[Math.floor(this.x / width)];
     if (room !== this.room) {
       this.room = room;
@@ -679,9 +741,21 @@ export class LibraryScene {
 
   /** Back in the driveway. */
   getOut() {
-    this.inCar = null;
+    this.dropEverything();
     this.steps = [];
+    this.panned = null;
+    this.x = this.at(HOMES.driveway);
+    this.camera = this.cameraTarget();
     this.pose = "front";
+    if (this.still) {
+      this.onLand();
+      return;
+    }
+    // He falls out of the sky, from far enough up that the screen has time to open.
+    this.y = this.extent().top - 330;
+    this.fallSpeed = 0;
+    this.dropping = true;
+    this.pose = "scared";
   }
 
   /** Walk over to the tree, then open the wishlist. */
@@ -717,6 +791,7 @@ export class LibraryScene {
   /** Send him to fetch a book. `onOpen` runs once he has it open. */
   fetch(index: number, onOpen: () => void) {
     this.walking = 0;
+    this.ride = null;
     this.held = null;
     this.panned = null;
     if (this.still) {
@@ -927,6 +1002,8 @@ export class LibraryScene {
   }
 
   private dropEverything() {
+    this.ride = null;
+    this.flying = null;
     this.held = null;
     this.guitar = null;
     this.performing = null;
@@ -994,13 +1071,27 @@ export class LibraryScene {
       this.pose = "scared";
       return;
     }
+    if (this.ride) {
+      this.rollLadder(ms, this.ride);
+      return;
+    }
     this.stroll(ms);
     if (this.fallSpeed !== null) {
+      if (this.flying !== null) this.travel(this.flying * ms);
       this.fallSpeed += ms * 0.0009;
       this.y += this.fallSpeed * ms;
       if (this.y < FEET_Y) return;
       this.y = FEET_Y;
       this.fallSpeed = null;
+      if (this.dropping || this.flying !== null) {
+        // A hard landing: one bounce, and stars around his head.
+        if (this.dropping) this.onLand();
+        this.dropping = false;
+        this.flying = null;
+        this.crashed = this.time;
+        this.fallSpeed = -0.11;
+        return;
+      }
       if (this.steps.length === 0) this.steps = [{ kind: "wait", ms: 500, pose: "front" }];
     }
 
@@ -1103,6 +1194,11 @@ export class LibraryScene {
     }
   }
 
+  /** Just above his head, in scene pixels on screen. */
+  get headPoint() {
+    return { x: this.x - Math.round(this.camera), y: this.y - SPRITE_H - this.extent().top };
+  }
+
   /** Left edge of the current view, in world pixels. */
   get viewX() {
     return Math.round(this.camera);
@@ -1144,6 +1240,7 @@ export class LibraryScene {
       this.drawGuy(ctx);
     } else {
       this.drawGuy(ctx);
+      this.drawCrash(ctx);
       ctx.translate(music, 0);
       drawMic(ctx);
       ctx.translate(-music, 0);
@@ -1268,6 +1365,37 @@ export class LibraryScene {
       rect(ctx, "#7a431c", railX + 1, 9, 1, 148);
       rect(ctx, "#2b2d31", railX, 157, 2, 2);
     }
+    // Little arrow when he is close enough to climb on.
+    if (this.nearLadder && !this.still && this.steps.length === 0) {
+      const y = 100 - (Math.floor(this.time / 350) % 2);
+      for (let i = 0; i < 4; i += 1) {
+        rect(ctx, "#3a180a", x + 5 - i, y + i - 1, 4 + i * 2, 3);
+      }
+      rect(ctx, "#3a180a", x + 5, y + 3, 4, 6);
+      for (let i = 0; i < 4; i += 1) rect(ctx, "#ffe9a8", x + 6 - i, y + i, 2 + i * 2, 1);
+      rect(ctx, "#ffe9a8", x + 6, y + 4, 2, 4);
+    }
+  }
+
+  /** Dust where he hit the ground, then stars around his head. */
+  private drawCrash(ctx: Ctx) {
+    const age = this.time - this.crashed;
+    const x = Math.round(this.x);
+    if (age < 420) {
+      for (let i = 0; i < 10; i += 1) {
+        const side = i % 2 ? 1 : -1;
+        const out = 5 + (age / 420) * (8 + i * 2);
+        rect(ctx, i % 3 ? "#ffffff" : "#d5e2f3", x + Math.round(side * out), Math.round(FEET_Y - 1 - Math.sin((age / 420) * Math.PI) * (2 + i)), 2, 2);
+      }
+    }
+    if (age > 2600) return;
+    const top = Math.round(this.y) - SPRITE_H - 4;
+    for (let i = 0; i < 3; i += 1) {
+      const turn = age / 190 + (i * Math.PI * 2) / 3;
+      const [sx, sy] = [x + Math.round(Math.cos(turn) * 10), top + Math.round(Math.sin(turn) * 3)];
+      rect(ctx, "#ffd34d", sx - 1, sy, 3, 1);
+      rect(ctx, "#ffd34d", sx, sy - 1, 1, 3);
+    }
   }
 
   /** Dangling in mid-air: arms flapping, legs kicking, sweat flying. */
@@ -1311,7 +1439,7 @@ export class LibraryScene {
     const onFloor = this.y >= FEET_Y;
     const walking = this.pose === "side";
     const beat = Math.floor(this.time / 110) % 4;
-    const climbing = this.steps[0]?.kind === "climb" && !onFloor;
+    const climbing = (this.ride !== null || this.steps[0]?.kind === "climb") && !onFloor;
     const bob = walking && beat % 2 === 1 ? 1 : 0;
     const sitting = this.pose === "sit";
     // Nod along to whatever is playing.

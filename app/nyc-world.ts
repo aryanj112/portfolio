@@ -1,6 +1,10 @@
+import {
+  BLOCK_H, BLOCK_W, CITY_CARS, createBuilder, gridStreet, gridTraffic, hangCables, type Landmark, LOT, makeWalkers, ROAD, shoreAt as shoreOf, SIDEWALK, type Skin,
+  type Style, toLine, whole, within, type World,
+} from "./drive-world";
 import { type Ctx, disc, type Rect, rect, seeded, shape } from "./nook-pixels";
-import { arch, type Art, bridgeGate, cityBuilding, landmarks, liberty, makeCanvas, met, render, stone, streetlight, tree, waterTank } from "./nyc-art";
-import { buildGround, type Ground, type Tex, toTex, type Wall } from "./nyc-render";
+import { arch, bridgeGate, cityBuilding, landmarks, liberty, makeCanvas, met, render, stone, streetlight, tree, waterTank } from "./nyc-art";
+import { buildGround, type Theme, toTex } from "./nyc-render";
 
 /**
  * Manhattan, shrunk: the narrow top at Inwood, Central Park in the middle, the Lower East Side bulge, and the
@@ -8,17 +12,12 @@ import { buildGround, type Ground, type Tex, toTex, type Wall } from "./nyc-rend
  */
 const WORLD_W = 2620;
 const WORLD_H = 7500;
-export const ROAD = 48;
-const BLOCK_W = 152;
-const BLOCK_H = 120;
-const SIDEWALK = 8;
-const LOT = 52;
 const ROWS = 40;
 const COLUMNS = 9;
 
 /** Left edge of each avenue, top edge of each street. */
-export const AVENUES = Array.from({ length: COLUMNS + 1 }, (_, i) => 360 + i * 200);
-export const STREETS = Array.from({ length: ROWS + 1 }, (_, i) => 300 + i * 168);
+const AVENUES = Array.from({ length: COLUMNS + 1 }, (_, i) => 360 + i * 200);
+const STREETS = Array.from({ length: ROWS + 1 }, (_, i) => 300 + i * 168);
 const blockX = (column: number) => AVENUES[column] + ROAD;
 const blockY = (row: number) => STREETS[row] + ROAD;
 
@@ -49,17 +48,7 @@ const BROADWAY: [number, number][] = [
   [470, mid(0)], [584, mid(9)], [584, mid(15)], [984, mid(20)], [1184, mid(23)], [1184, mid(26)],
   [1384, mid(28)], [1384, mid(33)], [1284, mid(36)], [1100, mid(40)],
 ];
-function toBroadway(x: number, y: number) {
-  let best = Infinity;
-  for (let i = 1; i < BROADWAY.length; i += 1) {
-    const [ax, ay] = BROADWAY[i - 1];
-    const [bx, by] = BROADWAY[i];
-    const [dx, dy] = [bx - ax, by - ay];
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-    best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t));
-  }
-  return best;
-}
+const toBroadway = (x: number, y: number) => toLine(BROADWAY, x, y);
 
 /* ---------- water and land ---------- */
 
@@ -80,12 +69,7 @@ const OUTLINE = [
   { y: TIP + 6, left: SHORE[ROWS].left, right: SHORE[ROWS].right },
   { y: HARBOR_Y, left: SHORE[ROWS].left + 60, right: SHORE[ROWS].right - 50 },
 ];
-function shoreAt(y: number) {
-  const i = Math.max(1, Math.min(OUTLINE.length - 1, OUTLINE.findIndex((point) => point.y >= y)));
-  const [a, b] = [OUTLINE[i - 1], OUTLINE[i]];
-  const t = Math.max(0, Math.min(1, (y - a.y) / (b.y - a.y)));
-  return { left: a.left + (b.left - a.left) * t, right: a.right + (b.right - a.right) * t };
-}
+const shoreAt = (y: number) => shoreOf(OUTLINE, y);
 
 const BRIDGE_STREET = 38;
 const BRIDGE_Y = STREETS[BRIDGE_STREET];
@@ -94,7 +78,7 @@ const BROOKLYN = { x: 2000, y: STREETS[37] - 14, w: WORLD_W - 2000, h: STREETS[4
 const BROOKLYN_AVENUES = [2014, 2214];
 
 /** How far a point has to move to be back on land (or on the bridge). */
-export function backToLand(x: number, y: number): [number, number] {
+function backToLand(x: number, y: number): [number, number] {
   if (y < STREETS[0] - 50) return [0, STREETS[0] - 50 - y];
   const { left, right } = shoreAt(y);
   if (x < left + 6) return [left + 6 - x, 0];
@@ -155,6 +139,8 @@ function buildRoads(): Rect[] {
   roads.push({ x: bridge, y: BRIDGE_Y, w: BROOKLYN_AVENUES[0] - bridge, h: ROAD });
   for (const x of BROOKLYN_AVENUES) roads.push({ x, y: STREETS[37], w: ROAD, h: STREETS[40] + ROAD - STREETS[37] });
   for (let street = 37; street <= 40; street += 1) roads.push({ x: BROOKLYN_AVENUES[0], y: STREETS[street], w: ROAD * 2 + BLOCK_W, h: ROAD });
+  // On to the highway.
+  roads.push({ x: BROOKLYN_AVENUES[1], y: BRIDGE_Y, w: WORLD_W - BROOKLYN_AVENUES[1], h: ROAD });
   return roads;
 }
 
@@ -276,7 +262,7 @@ function drawGround(ctx: Ctx, roads: Rect[], top: number, height: number) {
 }
 
 /** One map pixel for this many steps in the city. */
-export const MINI = 75;
+const MINI = 75;
 function drawMini() {
   const canvas = makeCanvas(Math.ceil(WORLD_W / MINI), Math.ceil(WORLD_H / MINI));
   const ctx = canvas.getContext("2d")!;
@@ -302,156 +288,40 @@ function drawMini() {
 
 /* ---------- everything that stands up ---------- */
 
-/** Flat cutout that turns to face the camera. `z` is how high it stands. */
-export type Cutout = { x: number; y: number; z: number; tex: Tex };
-export type Landmark = { name: string; x: number; y: number };
-export type World = {
-  ground: Ground;
-  mini: HTMLCanvasElement;
-  walls: Wall[];
-  cutouts: Cutout[];
-  /** Times Square, redrawn as its billboards change. */
-  screens: { tex: Tex; canvas: HTMLCanvasElement; x: number; y: number } | null;
-  solids: Rect[];
-  /** Solids tall enough to block the camera. */
-  buildings: Rect[];
-  isRoad: (x: number, y: number) => boolean;
-  landmarks: Landmark[];
+/** Winter night. */
+export const NIGHT: Theme = {
+  sky: [[18, 28, 66], [38, 46, 98], [74, 78, 136], [112, 112, 164], [143, 150, 189]],
+  haze: [143, 150, 189],
+  far: [122, 128, 168],
+  skyline: "towers",
 };
-type Skin = { tex: Tex; u0: number; u1: number; v0: number; v1: number };
-type Style = "low" | "mid" | "high";
 
 const STATUE = { x: 1000, y: 7314 };
 const BRIDGE_TOWERS = [EAST_SHORE + 84, BROOKLYN.x - 102];
-const HEIGHTS: Record<Style, [number, number]> = { low: [42, 62], mid: [64, 112], high: [110, 225] };
-const WIDTHS = [27, 32, 37, 42, 47];
 /** Midtown and downtown tower, the Villages stay low. */
 const styleOf = (row: number): Style => (row < 9 ? "low" : row < 20 ? "mid" : row < 27 ? "high" : row < 30 ? "mid" : row < 36 ? "low" : "high");
 
-let built: World | null = null;
-/** The city takes a moment to build, so it is kept between drives (tire tracks included). */
-export function getWorld() {
-  built ??= buildWorld();
-  return built;
-}
+/** The grid is squeezed, so each street stands for a few real ones. */
+const AVENUE_NAMES = ["12th Ave", "10th Ave", "9th Ave", "8th Ave", "7th Ave", "5th Ave", "Park Ave", "3rd Ave", "2nd Ave", "1st Ave"];
+const STREET_NAMES = [
+  ...["207th", "191st", "181st", "175th", "168th", "155th", "145th", "135th", "130th", "125th", "120th", "116th", "110th", "103rd", "96th", "91st", "86th", "79th", "72nd", "66th"],
+  ...["59th", "57th", "50th", "47th", "42nd", "40th", "34th", "30th", "26th", "23rd", "14th", "8th"],
+].map((name) => `${name} St`).concat("4th St", "Houston St", "Spring St", "Canal St", "Chambers St", "Vesey St", "Fulton St", "Wall St", "Battery Pl");
 
-function buildWorld(): World {
+export function buildNewYork(): World {
   const roads = buildRoads();
   const ground = buildGround(WORLD_W, WORLD_H, (ctx, top, height) => drawGround(ctx, roads, top, height));
-  const walls: Wall[] = [];
-  const cutouts: Cutout[] = [];
-  const solids: Rect[] = [];
-  const buildings: Rect[] = [];
+  const builder = createBuilder({
+    seed: 1624,
+    heights: { low: [72, 100], mid: [104, 168], high: [155, 240] },
+    building: (_, w, h, seed) => cityBuilding(w, h, seed),
+    tree,
+    roof: waterTank,
+    toDiagonal: toBroadway,
+  });
+  const { walls, cutouts, solids, buildings, random, box, row, tower, plant, planted, gantry } = builder;
   const found: Landmark[] = [];
-  const random = seeded(1624);
   let screens: World["screens"] = null;
-
-  /** Four walls around a footprint whose south edge is `front`. */
-  const box = (x: number, front: number, w: number, d: number, z0: number, z1: number, face: Skin, side: Skin) => {
-    const back = front - d;
-    walls.push(
-      { x1: x, y1: front, x2: x + w, y2: front, z0, z1, light: 1, ...face },
-      { x1: x + w, y1: back, x2: x, y2: back, z0, z1, light: 0.9, ...face },
-      { x1: x + w, y1: front, x2: x + w, y2: back, z0, z1, light: 0.78, ...side },
-      { x1: x, y1: back, x2: x, y2: front, z0, z1, light: 0.78, ...side },
-    );
-  };
-  const whole = (tex: Tex): Skin => ({ tex, u0: 0, u1: tex.w, v0: 0, v1: tex.h });
-
-  // A set of buildings to pick from, so the whole island doesn't have to be drawn one by one.
-  const stock = new Map<string, { h: number; face: Skin; side: Skin }[]>();
-  for (const style of ["low", "mid", "high"] as const) {
-    for (const w of WIDTHS) {
-      stock.set(`${style}${w}`, Array.from({ length: 7 }, () => {
-        const [low, high] = HEIGHTS[style];
-        const h = low + Math.floor(random() * (high - low));
-        const seed = 1 + Math.floor(random() * 99999);
-        return { h, face: whole(toTex(render(cityBuilding(w, h, seed)))), side: whole(toTex(render(cityBuilding(LOT, h, seed)))) };
-      }));
-    }
-  }
-
-  const tank = toTex(render(waterTank));
-  const treeTex = toTex(render(tree));
-  const planted: { x: number; y: number }[] = [];
-  const plant = (x: number, y: number) => {
-    planted.push({ x, y });
-    cutouts.push({ x, y, z: 0, tex: treeTex });
-    solids.push({ x: x - 3, y: y - 3, w: 6, h: 6 });
-  };
-  const footprint = (x: number, front: number, w: number) => {
-    const lot = { x, y: front - LOT, w, h: LOT };
-    solids.push(lot);
-    buildings.push(lot);
-  };
-  const blocksBroadway = (x: number, front: number, w: number) => {
-    for (let dx = 0; dx <= w; dx += w / 4) for (let dy = 0; dy <= LOT; dy += LOT / 4) if (toBroadway(x + dx, front - dy) < 30) return true;
-    return false;
-  };
-
-  /** Fill a stretch of a block with ordinary buildings, shoulder to shoulder. */
-  const row = (from: number, to: number, front: number, style: Style) => {
-    let x = from;
-    while (to - x >= 20) {
-      let w = 26 + Math.floor(random() * 24);
-      if (to - x - w < 22) w = to - x;
-      const pick = stock.get(`${style}${WIDTHS.reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a))}`)!;
-      const { h, face, side } = pick[Math.floor(random() * pick.length)];
-      const roof = random();
-      if (blocksBroadway(x, front, w)) {
-        // Broadway leaves little triangles; they get a tree.
-        if (toBroadway(x + w / 2, front - 26) > 40) plant(x + w / 2, front - 26);
-      } else {
-        if (h > 120) {
-          // Skyscrapers step back on the way up.
-          const step = Math.round(h * 0.42);
-          const trim = (skin: Skin): Skin => ({ ...skin, u0: 5, u1: skin.u1 - 5, v1: step });
-          box(x, front, w, LOT, 0, h - step, { ...face, v0: step }, { ...side, v0: step });
-          box(x + 5, front - 5, w - 10, LOT - 10, h - step, h, trim(face), trim(side));
-        } else box(x, front, w, LOT, 0, h, face, side);
-        footprint(x, front, w);
-        if (roof > 0.72 && h < 120) cutouts.push({ x: x + w / 2, y: front - 14, z: h - 5, tex: tank });
-      }
-      x += w;
-    }
-  };
-
-  /** Turn a landmark's drawing into a stack of boxes that follows its outline, so towers step in as they rise. */
-  const tower = (art: Art, x: number, front: number, rise = 1) => {
-    const { w, h } = art;
-    const canvas = render(art);
-    const tex = toTex(canvas);
-    const span = (y: number) => {
-      let [l, r] = [w, -1];
-      for (let i = 0; i < w; i += 1) {
-        if (tex.data[y * w + i] >>> 24 < 128) continue;
-        l = Math.min(l, i);
-        r = Math.max(r, i + 1);
-      }
-      return [l, r];
-    };
-    const base = Math.min(LOT, w);
-    let y = 0;
-    while (y < h) {
-      let [l, r] = span(y);
-      let end = y + 1;
-      if (r > 0) {
-        const [l0, r0] = [l, r];
-        for (; end < h; end += 1) {
-          const [nl, nr] = span(end);
-          if (nr < 0 || Math.abs(nl - l0) > 2 || Math.abs(nr - r0) > 2) break;
-          l = Math.min(l, nl);
-          r = Math.max(r, nr);
-        }
-        const d = Math.max(2, Math.round((base * (r - l)) / w));
-        const rows = { tex, v0: y, v1: end };
-        box(x + l, front - (base - d) / 2, r - l, d, (h - end) * rise, (h - y) * rise, { ...rows, u0: l, u1: r }, { ...rows, u0: l, u1: l + Math.min(d, r - l) });
-      }
-      y = end;
-    }
-    footprint(x, front, w);
-    return { tex, canvas };
-  };
 
   SPANS.forEach(([first, last], r) => {
     const style = styleOf(r);
@@ -545,6 +415,10 @@ function buildWorld(): World {
   cutouts.push({ x: STATUE.x, y: STATUE.y, z: 0, tex: toTex(render(liberty)) });
   found.push({ name: "Statue of Liberty", x: STATUE.x + 40, y: TIP + 10 });
 
+  // Signs for the long way home.
+  gantry(AVENUES[6] + ROAD + 24, BRIDGE_Y + ROAD / 2, 36, ["BROOKLYN BRIDGE", "BROOKLYN"]);
+  gantry(BROOKLYN_AVENUES[1] + ROAD + 60, BRIDGE_Y + ROAD / 2, 36, ["HIGHWAY WEST", "SAN FRANCISCO"]);
+
   const lamp = toTex(render(streetlight));
   AVENUES.forEach((x, avenue) => {
     STREETS.forEach((y, street) => {
@@ -553,32 +427,51 @@ function buildWorld(): World {
   });
   for (let x = EAST_SHORE + 26; x < BROOKLYN.x; x += 60) cutouts.push({ x, y: BRIDGE_Y - 3, z: 0, tex: lamp });
 
+  const grid = { avenues: AVENUES, streets: STREETS };
+  const traffic = gridTraffic(grid, 55, CITY_CARS);
+  // Midtown is busy; the avenues farther out only see a car now and then.
+  for (const [avenue, from, to, count] of [[3, 20, 35, 11], [4, 20, 35, 12], [5, 9, 35, 18], [6, 9, 36, 13], [7, 9, 35, 7], [2, 9, 37, 8], [1, 0, 36, 6]]) {
+    traffic.down(avenue, from, to, count);
+  }
+  for (const street of [21, 22, 23, 24, 25, 26, 28, 30, 33]) traffic.across(street, 0, 8, 5);
+
   const paved = [...roads, ...parkPaths];
   return {
+    start: { x: AVENUES[5] + 35, y: STREETS[23] + 130, angle: 0 },
     ground,
     mini: drawMini(),
+    onMap: (x, y) => [x / MINI, y / MINI],
+    mapTurn: 0,
     walls,
     cutouts,
     screens,
     solids,
     buildings,
-    isRoad: (x, y) => paved.some((road) => x >= road.x && x < road.x + road.w && y >= road.y && y < road.y + road.h) || toBroadway(x, y) < 25,
+    cables: [{ points: hangCables("x", [BRIDGE_Y - 6, BRIDGE_Y + ROAD + 6], EAST_SHORE, [BRIDGE_TOWERS[0] + 9, BRIDGE_TOWERS[1] + 9], BROOKLYN.x, 96), color: 0xffd6c4b9 }],
+    isRoad: (x, y) => paved.some((road) => within(road, x, y)) || toBroadway(x, y) < 25,
+    street: (x, y, angle) => {
+      if (y > BRIDGE_Y - 8 && y < BRIDGE_Y + ROAD + 8 && x > EAST_SHORE - 10) return x < BROOKLYN.x ? "Brooklyn Bridge" : "Atlantic Ave";
+      if (x > BROOKLYN.x) return x < BROOKLYN_AVENUES[1] ? "Court St" : "Flatbush Ave";
+      if (within(park, x, y)) return "Central Park";
+      if (toBroadway(x, y) < 25 && Math.abs(Math.cos(angle)) > 0.4) return "Broadway";
+      return gridStreet(grid, AVENUE_NAMES, STREET_NAMES, x, y, angle);
+    },
+    contain: backToLand,
     landmarks: found,
+    exits: [{ zone: { x: WORLD_W - 150, y: BRIDGE_Y - 30, w: 150, h: ROAD + 60 }, to: "road", arrive: { x: 170, y: 334, angle: Math.PI / 2 } }],
+    traffic: traffic.cars,
+    place: traffic.place,
+    grid,
+    walkers: makeWalkers(170, 8, true, (i, pick) => {
+      // Two out of three are in Midtown; the rest are scattered from Harlem to the Village.
+      const at = i % 3 ? 20 + Math.floor(pick() * 8) : 9 + Math.floor(pick() * 26);
+      const from = AVENUES[1 + Math.floor(pick() * 6)] + ROAD + 4;
+      return { from, y: pick() > 0.5 ? STREETS[at] + ROAD + 4 : STREETS[at] - 4 };
+    }),
+    theme: () => NIGHT,
+    snow: () => 1,
   };
 }
 
-/** Points along the main cables and the lines that hang from them. */
-export const bridgeCables: [number, number, number][] = [BRIDGE_Y - 6, BRIDGE_Y + ROAD + 6].flatMap((y) => {
-  const points: [number, number, number][] = [];
-  const [first, second] = BRIDGE_TOWERS.map((x) => x + 9);
-  const spans = [[EAST_SHORE, 5, first, 96], [first, 96, second, 96], [second, 96, BROOKLYN.x, 5]];
-  for (const [x1, z1, x2, z2] of spans) {
-    for (let x = x1; x < x2; x += 1) {
-      const t = (x - x1) / (x2 - x1);
-      const z = z1 + (z2 - z1) * t - (z1 === z2 ? 62 : 16) * 4 * t * (1 - t);
-      points.push([x, y, z]);
-      if ((x - x1) % 10 === 5) for (let low = 6; low < z; low += 2) points.push([x, y, low]);
-    }
-  }
-  return points;
-});
+/** Coming back over the highway, this is where New York starts. */
+export const BROOKLYN_GATE = { x: WORLD_W - 190, y: BRIDGE_Y + 13, angle: -Math.PI / 2 };

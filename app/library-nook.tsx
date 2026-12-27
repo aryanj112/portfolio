@@ -57,6 +57,10 @@ export function LibraryNook() {
   const [muted, setMuted] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [driving, setDriving] = useState<CarId | null>(null);
+  /** The circle that closes on the drive and opens on the house. */
+  const [iris, setIris] = useState<"close" | "open" | null>(null);
+  const [saying, setSaying] = useState(false);
+  const bubbleRef = useRef<HTMLParagraphElement>(null);
   /** The house stops drawing while he is out in the car. */
   const drivingRef = useRef(false);
 
@@ -76,6 +80,7 @@ export function LibraryNook() {
     const audio = new MusicAudio();
     sceneRef.current = scene;
     audioRef.current = audio;
+    scene.onLand = () => setSaying(true);
     scene.onRoom = (next) => {
       audio.stop();
       setPlaying(null);
@@ -162,6 +167,16 @@ export function LibraryNook() {
         const { x, y } = scene.roomOffset(name);
         if (element) element.style.transform = `translate(${x * scaleRef.current}px, ${y * scaleRef.current}px)`;
       }
+      const bubble = bubbleRef.current;
+      if (bubble) {
+        // Over his head, but never off the side of the screen.
+        const { x, y } = scene.headPoint;
+        const half = bubble.offsetWidth / 2 + 10;
+        const headX = x * scaleRef.current;
+        const left = Math.max(half, Math.min(stage.clientWidth - half, headX));
+        bubble.style.transform = `translate(${left}px, ${(y - 9) * scaleRef.current}px) translate(-50%, -100%)`;
+        bubble.style.setProperty("--tail", `${headX - left}px`);
+      }
       frame = requestAnimationFrame(render);
     };
 
@@ -195,6 +210,7 @@ export function LibraryNook() {
       if (event.metaKey || event.ctrlKey || event.altKey || dialogRef.current?.open) return;
       const side = sideFor(event.code);
       const up = event.code === "KeyW" || event.code === "ArrowUp";
+      if ((event.code === "KeyS" || event.code === "ArrowDown") && sceneRef.current?.stepDown()) event.preventDefault();
       if (!side && !up) return;
       event.preventDefault();
       if (event.repeat) return;
@@ -273,11 +289,22 @@ export function LibraryNook() {
     });
   };
 
-  const driveHome = () => {
+  const arriveHome = () => {
     drivingRef.current = false;
     setDriving(null);
     sceneRef.current?.getOut();
   };
+
+  const driveHome = () => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) arriveHome();
+    else setIris((now) => now ?? "close");
+  };
+
+  useEffect(() => {
+    if (!saying) return;
+    const timer = window.setTimeout(() => setSaying(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [saying]);
 
   const showMap = (open: boolean) => {
     if (open && playing?.dream) wakeUp();
@@ -630,6 +657,23 @@ export function LibraryNook() {
         </div>
       )}
       {driving && audioRef.current && <NycDrive car={driving} audio={audioRef.current} onExit={driveHome} />}
+      {saying && !mapOpen && !driving && (
+        <p ref={bubbleRef} className="nookBubble" role="status">
+          owwwww, anyways that was fun!!!
+        </p>
+      )}
+      {iris && (
+        <div
+          key={iris}
+          className="nookIris"
+          data-phase={iris}
+          aria-hidden="true"
+          onAnimationEnd={() => {
+            if (iris === "close") arriveHome();
+            setIris(iris === "close" ? "open" : null);
+          }}
+        />
+      )}
       <button
         type="button"
         className="nookMapButton"

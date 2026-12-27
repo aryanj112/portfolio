@@ -41,6 +41,8 @@ export class MusicAudio {
   /** Goes up whenever the music changes, so a cancelled song can't report back. */
   private turn = 0;
   private muted = false;
+  /** Hiss over a station that is out of range. */
+  private hiss: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private readonly strings = new Map<string, AudioBuffer>();
 
   /** Browsers only allow sound that starts from a click, so call this in the click handler. */
@@ -80,7 +82,7 @@ export class MusicAudio {
       this.clipWanted = true;
       clip.currentTime = 0;
       clip.muted = this.muted;
-      clip.volume = 0.7;
+      clip.volume = this.hiss ? 0.14 : 0.7;
       const { turn } = this;
       const done = () => {
         if (turn === this.turn) onEnd();
@@ -120,7 +122,41 @@ export class MusicAudio {
     window.setTimeout(() => bus.disconnect(), 300);
   }
 
+  /** Bury the music in static, or clear it up again. */
+  setStatic(on: boolean) {
+    const { context, output, hiss } = this;
+    if (on === (hiss !== null) || !context || !output) return;
+    this.clip.volume = on ? 0.14 : 0.7;
+    if (hiss) {
+      this.hiss = null;
+      hiss.gain.gain.setTargetAtTime(0, context.currentTime, 0.05);
+      hiss.source.stop(context.currentTime + 0.4);
+      return;
+    }
+    // Three seconds of noise with crackles and a wandering level, on a loop.
+    const buffer = context.createBuffer(1, context.sampleRate * 3, context.sampleRate);
+    buffer.getChannelData(0).forEach((_, i, data) => {
+      const at = (i / data.length) * Math.PI * 2;
+      const level = 0.55 + 0.25 * Math.sin(at * 3) + 0.2 * Math.sin(at * 7 + 1);
+      data[i] = (Math.random() * 2 - 1) * (Math.random() < 0.0004 ? 1 : level * 0.5);
+    });
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const filter = context.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 2400;
+    filter.Q.value = 0.4;
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(0.32, context.currentTime, 0.05);
+    source.connect(filter).connect(gain).connect(output);
+    source.start();
+    this.hiss = { source, gain };
+  }
+
   close() {
+    this.setStatic(false);
     this.stop();
     void this.context?.close();
     this.context = null;

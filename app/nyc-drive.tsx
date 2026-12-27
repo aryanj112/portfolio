@@ -1,9 +1,10 @@
 "use client";
 
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { DriveRadio } from "./drive-radio";
+import type { PlaceId } from "./drive-world";
 import type { CarId } from "./driveway";
 import type { MusicAudio } from "./music-audio";
-import { radioSongs, spotifyUrl } from "./music-songs";
 import { type Control, DriveScene } from "./nyc-scene";
 
 const KEYS: Record<string, Control> = {
@@ -17,46 +18,55 @@ const PEDALS: { control: Control; label: string; path: string }[] = [
   { control: "gas", label: "Gas", path: "M3 1h1v1h1v1h1v1h1v1H0V4h1V3h1V2h1z" },
 ];
 
+const CONTROLS = [
+  ["WASD", "drive"],
+  ["R", "radio on/off"],
+  ["F", "next song"],
+  ["G", "last song"],
+  ["E", "switch station"],
+  ["Esc", "drive home"],
+  ["H", "hide this"],
+];
+const CONTROLS_KEY = "drive-controls-hidden";
+
 const DIAL_MAX = 220;
 /** The dial sweeps from lower left, over the top, to lower right. */
 const dialAngle = (mph: number) => -120 + (Math.min(mph, DIAL_MAX) / DIAL_MAX) * 240;
 
-/** Mini New York, full screen, with the car radio on. */
+const WELCOME: Record<PlaceId, string> = {
+  ny: "Back in New York",
+  road: "Heading across the country",
+  sf: "Welcome to San Francisco",
+};
+
+/** Mini New York, the highway and San Francisco, full screen, with the car radio on. */
 export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio; onExit: () => void }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<DriveScene | null>(null);
   const speedRef = useRef<SVGTextElement>(null);
   const needleRef = useRef<SVGGElement>(null);
-  const [station, setStation] = useState(0);
-  const [radioOn, setRadioOn] = useState(true);
+  const heroesRef = useRef(true);
+  const [place, setPlace] = useState<PlaceId>("ny");
+  const [street, setStreet] = useState("");
   const [spot, setSpot] = useState<string | null>(null);
-  const [found, setFound] = useState(0);
-  const [total, setTotal] = useState(0);
-  const [moved, setMoved] = useState(false);
-  const song = radioSongs[station];
+  const [count, setCount] = useState([0, 0]);
+  const [hint, setHint] = useState<string | null>("WASD or arrow keys to drive");
 
-  const tune = (step: number) => {
-    setRadioOn(true);
-    setStation((now) => (now + step + radioSongs.length) % radioSongs.length);
-  };
-  const tuneRef = useRef(tune);
+  const [showControls, setShowControls] = useState(() => localStorage.getItem(CONTROLS_KEY) === null);
   useEffect(() => {
-    tuneRef.current = tune;
-  });
+    if (showControls) localStorage.removeItem(CONTROLS_KEY);
+    else localStorage.setItem(CONTROLS_KEY, "1");
+  }, [showControls]);
 
+  const startDriving = () => setHint((now) => (now?.startsWith("WASD") ? null : now));
+
+  // Messages after the first one clear themselves.
   useEffect(() => {
-    if (sceneRef.current) sceneRef.current.heroes = radioOn && song.artist === "AC/DC";
-    if (!radioOn) return;
-    const started = performance.now();
-    audio.unlock(song);
-    audio.play(song, () => {
-      // On to the next song, unless this one never got going (no connection).
-      if (performance.now() - started > 3000) tuneRef.current(1);
-      else setRadioOn(false);
-    });
-    return () => audio.stop();
-  }, [audio, radioOn, song]);
+    if (!hint || hint.startsWith("WASD")) return;
+    const timer = window.setTimeout(() => setHint(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [hint]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -65,13 +75,17 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
     if (!stage || !canvas || !output) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scene = new DriveScene(car, still);
-    scene.heroes = radioSongs[0].artist === "AC/DC";
-    scene.onLandmark = (name, count) => {
+    scene.heroes = heroesRef.current;
+    scene.onLandmark = (name, found, total) => {
       setSpot(name);
-      setFound(count);
+      setCount([found, total]);
+    };
+    scene.onStreet = setStreet;
+    scene.onPlace = (next) => {
+      setPlace(next);
+      setHint(WELCOME[next]);
     };
     sceneRef.current = scene;
-    setTotal(scene.landmarkCount);
     const buffer = document.createElement("canvas");
     const pixels = buffer.getContext("2d")!;
 
@@ -114,10 +128,8 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
       if (control) {
         event.preventDefault();
         scene.keys.add(control);
-        setMoved(true);
-      } else if (event.repeat) return;
-      else if (event.code === "KeyQ") tuneRef.current(-1);
-      else if (event.code === "KeyE") tuneRef.current(1);
+        startDriving();
+      } else if (event.code === "KeyH" && !event.repeat) setShowControls((shown) => !shown);
     };
     const release = (event: KeyboardEvent) => scene.keys.delete(KEYS[event.code]);
     const letGo = () => scene.keys.clear();
@@ -142,7 +154,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         sceneRef.current?.keys.add(control);
-        setMoved(true);
+        startDriving();
       },
       onPointerUp: release,
       onPointerCancel: release,
@@ -156,7 +168,7 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
       ref={stageRef}
       className="nycDrive"
       role="application"
-      aria-label="Drive around New York. W A S D or arrow keys to drive, Q and E to change the song, Escape to go home."
+      aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, H to hide the controls list, Escape to go home."
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key === "Escape") onExit();
@@ -166,6 +178,21 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
       <button type="button" className="pixelButton nycExit" onClick={onExit}>
         Drive home
       </button>
+      <div className="nycControls">
+        <button type="button" className="pixelButton" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>
+          {showControls ? "Hide controls" : "Controls"}
+        </button>
+        {showControls && (
+          <dl>
+            {CONTROLS.map(([key, action]) => (
+              <div key={key}>
+                <dt>{key}</dt>
+                <dd>{action}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
       <svg className="nycSpeed" viewBox="0 0 120 120" aria-hidden="true">
         <circle cx="60" cy="60" r="57" fill="#3a180a" />
         <circle cx="60" cy="60" r="52" fill="#f7e6c0" />
@@ -192,33 +219,27 @@ export function NycDrive({ car, audio, onExit }: { car: CarId; audio: MusicAudio
           MPH
         </text>
       </svg>
+      {street && (
+        <p className="nycStreet" role="status">
+          {street}
+        </p>
+      )}
       <p className="nycSpot" role="status" data-open={spot !== null}>
         {spot && (
           <>
-            {spot} <small>{`${found}/${total}`}</small>
+            {spot} <small>{count.join("/")}</small>
           </>
         )}
       </p>
-      {!moved && <p className="nycHint">WASD or arrow keys to drive</p>}
-      <div className="nycRadio" role="group" aria-label="Car radio">
-        <button type="button" className="pixelButton" aria-label="Previous song" onClick={() => tune(-1)}>
-          {"<"}
-        </button>
-        <div>
-          <span role="status">{radioOn ? `♪ ${song.title} - ${song.artist}` : "Radio off"}</span>
-          {radioOn && (
-            <a href={spotifyUrl(song)} target="_blank" rel="noreferrer">
-              Spotify
-            </a>
-          )}
-        </div>
-        <button type="button" className="pixelButton" aria-label="Next song" onClick={() => tune(1)}>
-          {">"}
-        </button>
-        <button type="button" className="pixelButton" aria-pressed={radioOn} onClick={() => setRadioOn((on) => !on)}>
-          {radioOn ? "Off" : "On"}
-        </button>
-      </div>
+      {hint && <p className="nycHint">{hint}</p>}
+      <DriveRadio
+        audio={audio}
+        place={place}
+        onSong={(song) => {
+          heroesRef.current = song?.artist === "AC/DC";
+          if (sceneRef.current) sceneRef.current.heroes = heroesRef.current;
+        }}
+      />
       <div className="nycPedals">
         {PEDALS.map(({ control, label, path }) => (
           <button key={control} type="button" aria-label={label} data-control={control} {...hold(control)}>

@@ -1,7 +1,7 @@
 import { type Ctx, disc, rect, seeded, shape } from "./nook-pixels";
 
-/** Drawings for the little New York. Fronts of buildings face the camera; cars are seen from above. */
-type Paint = (color: string, x: number, y: number, w: number, h: number) => void;
+/** Drawings for the driving game, mostly New York. Fronts of buildings face the camera; cars are seen from above. */
+export type Paint = (color: string, x: number, y: number, w: number, h: number) => void;
 export type Art = { w: number; h: number; draw: (r: Paint, ctx: Ctx) => void };
 
 export function makeCanvas(w: number, h: number) {
@@ -21,14 +21,14 @@ export function render({ w, h, draw }: Art) {
 const SNOW = "#eef4fb";
 const LIT = ["#ffd98a", "#ffeebc", "#ffc766"];
 
-function windows(r: Paint, random: () => number, x: number, y: number, w: number, h: number, dark: string, lit = 0.45, stepX = 6, stepY = 8) {
+export function windows(r: Paint, random: () => number, x: number, y: number, w: number, h: number, dark: string, lit = 0.45, stepX = 6, stepY = 8) {
   const spare = Math.floor(((w - 3) % stepX) / 2);
   for (let wy = y; wy + 4 <= y + h; wy += stepY) {
     for (let wx = x + spare; wx + 3 <= x + w; wx += stepX) r(random() < lit ? LIT[Math.floor(random() * 3)] : dark, wx, wy, 3, 4);
   }
 }
 
-function columns(r: Paint, x: number, y: number, w: number, h: number, count: number, light: string, shade: string) {
+export function columns(r: Paint, x: number, y: number, w: number, h: number, count: number, light: string, shade: string) {
   for (let i = 0; i < count; i += 1) {
     const cx = Math.round(x + (i * (w - 5)) / (count - 1));
     r(light, cx, y, 4, h);
@@ -37,7 +37,7 @@ function columns(r: Paint, x: number, y: number, w: number, h: number, count: nu
 }
 
 /** Any ordinary block-filler: brick walk-ups, limestone and glass. */
-export function cityBuilding(w: number, h: number, seed: number): Art {
+export function cityBuilding(w: number, h: number, seed: number, snowy = true): Art {
   return {
     w,
     h,
@@ -55,17 +55,31 @@ export function cityBuilding(w: number, h: number, seed: number): Art {
       const top = 5;
       r(wall, 0, top, w, h - top);
       r(shade, w - 3, top, 3, h - top);
-      r(SNOW, 0, top - 3, w, 4);
-      r("#c4d3e8", 0, top + 1, w, 1);
+      r(snowy ? SNOW : trim, 0, top - 3, w, 4);
+      if (snowy) r("#c4d3e8", 0, top + 1, w, 1);
       r(trim, 0, top + 2, w, 2);
-      windows(r, random, 4, top + 8, w - 8, h - top - 24, dark);
+      // Windows and doors are sized to match the people and cars out front.
+      const count = Math.max(1, Math.floor((w - 6) / 12));
+      const gap = (w - 3 - count * 6) / (count + 1);
+      for (let y = top + 9; y + 14 < h - 30; y += 17) {
+        for (let i = 0; i < count; i += 1) {
+          const x = Math.round(gap + i * (6 + gap));
+          r(random() < 0.42 ? LIT[Math.floor(random() * 3)] : dark, x, y, 6, 9);
+          r(shade, x, y + 4, 6, 1);
+          r(trim, x - 1, y + 9, 8, 1);
+        }
+      }
       // Shop at street level.
       const awning = ["#c8323c", "#2f7043", "#3b6ea5", "#d9a441"][Math.floor(random() * 4)];
-      r(dark, 2, h - 12, w - 4, 12);
-      r("#ffd98a", 4, h - 9, w - 14, 6);
-      r("#3a2418", w - 8, h - 9, 4, 9);
-      r(awning, 1, h - 14, w - 2, 4);
-      for (let x = 3; x < w - 2; x += 5) r("#f4efe4", x, h - 14, 2, 4);
+      r(trim, 0, h - 30, w, 2);
+      r(dark, 1, h - 28, w - 2, 28);
+      r("#ffd98a", 3, h - 20, w - 17, 16);
+      for (let x = 13; x < w - 16; x += 11) r(dark, x, h - 20, 1, 16);
+      r(shade, 3, h - 4, w - 17, 4);
+      r("#4a2f20", w - 12, h - 18, 8, 18);
+      r("#ffd98a", w - 10, h - 16, 4, 7);
+      r(awning, 0, h - 27, w, 7);
+      for (let x = 4; x < w - 2; x += 8) r("#f4efe4", x, h - 27, 4, 7);
     },
   };
 }
@@ -489,15 +503,15 @@ export const tree: Art = {
 };
 
 export const streetlight: Art = {
-  w: 12,
-  h: 30,
+  w: 14,
+  h: 44,
   draw: (r) => {
-    r("#22252e", 5, 5, 2, 25);
-    r("#22252e", 4, 27, 4, 3);
-    r("#22252e", 2, 3, 8, 2);
-    r("#fff3b0", 2, 5, 3, 3);
-    r("#fff3b0", 7, 5, 3, 3);
-    r(SNOW, 2, 2, 8, 1);
+    r("#22252e", 6, 5, 2, 39);
+    r("#22252e", 5, 39, 4, 5);
+    r("#22252e", 2, 3, 10, 2);
+    r("#fff3b0", 2, 5, 4, 4);
+    r("#fff3b0", 8, 5, 4, 4);
+    r(SNOW, 2, 2, 10, 1);
   },
 };
 

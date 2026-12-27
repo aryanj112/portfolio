@@ -13,9 +13,9 @@ export type Beam = { x: number; y: number; angle: number };
 
 const NEAR = 4;
 const FAR = 1300;
-const HAZE = [143, 150, 189];
-const WATER = 0xff54311c;
-const SKY = [[18, 28, 66], [38, 46, 98], [74, 78, 136], [112, 112, 164], [143, 150, 189]];
+/** The mood of a place: sky bands from top to bottom, the color far things fade into, and what is on the horizon. */
+export type Theme = { sky: number[][]; haze: number[]; far: number[]; skyline: "towers" | "hills" };
+const pack = ([r, g, b]: number[]) => (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
 
 export function toTex(canvas: HTMLCanvasElement): Tex {
   const { width: w, height: h } = canvas;
@@ -75,7 +75,7 @@ export function buildGround(w: number, h: number, paint: (ctx: CanvasRenderingCo
 }
 
 const haze = (z: number) => Math.min(0.92, Math.max(0, (z - 170) / 900));
-/** Darken or brighten a pixel, then fade it into the winter haze. */
+/** Darken or brighten a pixel, then fade it into the haze. */
 function tint(pixel: number, keep: number, r: number, g: number, b: number) {
   const nr = ((pixel & 255) * keep + r) >> 8;
   const ng = (((pixel >> 8) & 255) * keep + g) >> 8;
@@ -92,18 +92,23 @@ export class Renderer {
   private cam: Camera = { x: 0, y: 0, z: 1, yaw: 0, focal: 1, horizon: 0 };
   private sin = 0;
   private cos = 1;
-  private readonly skyline: number[] = [];
+  private readonly towers: number[] = [];
+  private readonly hills: number[] = [];
+  private theme: Theme = { sky: [[0, 0, 0]], haze: [0, 0, 0], far: [0, 0, 0], skyline: "towers" };
 
   constructor() {
     // Hazy towers all the way around the horizon.
     let tall = 10;
     for (let i = 0; i < 1024; i += 1) {
       if (i % 9 === 0) tall = 6 + ((i * 7919) % 23) + ((i * 31) % 11 === 0 ? 16 : 0);
-      this.skyline.push(tall);
+      this.towers.push(tall);
+      const turn = (i / 1024) * Math.PI * 2;
+      this.hills.push(17 + Math.round(Math.sin(turn * 5) * 7 + Math.sin(turn * 13 + 1) * 4 + Math.sin(turn * 31) * 1.5));
     }
   }
 
-  begin(w: number, h: number, cam: Camera) {
+  begin(w: number, h: number, cam: Camera, theme: Theme) {
+    this.theme = theme;
     if (w !== this.w || h !== this.h) {
       this.w = w;
       this.h = h;
@@ -126,16 +131,18 @@ export class Renderer {
   }
 
   private drawSky() {
-    const { w, h, color, cam } = this;
+    const { w, h, color, cam, theme } = this;
+    const skyline = this[theme.skyline];
+    const far = pack(theme.far);
     const horizon = Math.min(h, Math.ceil(cam.horizon) + 1);
     for (let y = 0; y < horizon; y += 1) {
-      const [r, g, b] = SKY[Math.min(4, Math.floor((y / cam.horizon) * 5))];
-      color.fill((0xff000000 | (b << 16) | (g << 8) | r) >>> 0, y * w, (y + 1) * w);
+      const band = theme.sky[Math.min(theme.sky.length - 1, Math.floor((y / cam.horizon) * theme.sky.length))];
+      color.fill(pack(band), y * w, (y + 1) * w);
     }
     for (let x = 0; x < w; x += 1) {
       const angle = cam.yaw + Math.atan((x - w / 2) / cam.focal);
-      const tall = Math.round((this.skyline[Math.floor((angle / (Math.PI * 2)) * 1024) & 1023] * cam.focal) / 260);
-      for (let y = Math.max(0, horizon - tall); y < horizon; y += 1) color[y * w + x] = 0xffa8807a;
+      const tall = Math.round((skyline[Math.floor((angle / (Math.PI * 2)) * 1024) & 1023] * cam.focal) / 260);
+      for (let y = Math.max(0, horizon - tall); y < horizon; y += 1) color[y * w + x] = far;
     }
   }
 
@@ -147,7 +154,7 @@ export class Renderer {
       const z = (cam.z * cam.focal) / (y + 0.5 - cam.horizon);
       const fog = haze(z);
       const keep = Math.round(256 * (1 - fog));
-      const [r, g, b] = HAZE.map((value) => value * 256 * fog);
+      const [r, g, b] = this.theme.haze.map((value) => value * 256 * fog);
       const blur = (z * z) / (cam.focal * cam.z) / 2;
       const level = blur < 1 ? 0 : blur < 2.5 ? 1 : 2;
       const { w: tw, h: th } = level ? far[level - 1] : { w: gw, h: gh };
@@ -159,9 +166,10 @@ export class Renderer {
         if (depth[at] <= z) continue;
         const wx = cam.x + sin * z + cos * side;
         const wy = cam.y - cos * z + sin * side;
-        const tx = Math.floor(wx / size);
-        const ty = Math.floor(wy / size);
-        const pixel = tx < 0 || ty < 0 || tx >= tw || ty >= th ? WATER : data ? data[ty * tw + tx] : colors[cells[ty * tw + tx]];
+        // Past the edge the last bit of ground repeats, so roads and rivers run on out of sight.
+        const tx = Math.max(0, Math.min(tw - 1, Math.floor(wx / size)));
+        const ty = Math.max(0, Math.min(th - 1, Math.floor(wy / size)));
+        const pixel = data ? data[ty * tw + tx] : colors[cells[ty * tw + tx]];
         let bright = keep;
         if (z < 260) {
           // Headlights on the road.
@@ -207,9 +215,7 @@ export class Renderer {
       const step = (v1 - v0) / (bottom - top);
       const fog = haze(z);
       const keep = Math.round(256 * (1 - fog) * wall.light);
-      const r = HAZE[0] * 256 * fog;
-      const g = HAZE[1] * 256 * fog;
-      const b = HAZE[2] * 256 * fog;
+      const [r, g, b] = this.theme.haze.map((value) => value * 256 * fog);
       const first = Math.max(0, Math.ceil(top - 0.5));
       const last = Math.min(h - 1, Math.ceil(bottom - 0.5) - 1);
       let v = v0 + (first + 0.5 - top) * step;
@@ -234,7 +240,7 @@ export class Renderer {
     const top = bottom - tex.h * size;
     const fog = haze(cz);
     const keep = Math.round(256 * (1 - fog));
-    const [r, g, b] = HAZE.map((value) => value * 256 * fog);
+    const [r, g, b] = this.theme.haze.map((value) => value * 256 * fog);
     const lastX = Math.min(w - 1, Math.ceil(left + tex.w * size - 0.5) - 1);
     const lastY = Math.min(h - 1, Math.ceil(bottom - 0.5) - 1);
     for (let py = Math.max(0, Math.ceil(top - 0.5)); py <= lastY; py += 1) {
@@ -278,7 +284,7 @@ export class Renderer {
     const slopeX = ((eq - q0) * (y2 - y0) - (q2 - q0) * (ey - y0)) / det;
     const slopeY = ((q2 - q0) * (ex - x0) - (eq - q0) * (x2 - x0)) / det;
     const fog = haze(1 / q0);
-    const mix = (value: number, i: number) => Math.min(255, Math.round(value * light * (1 - fog) + HAZE[i] * fog));
+    const mix = (value: number, i: number) => Math.min(255, Math.round(value * light * (1 - fog) + this.theme.haze[i] * fog));
     const fill = (0xff000000 | (mix(blue, 2) << 16) | (mix(green, 1) << 8) | mix(red, 0)) >>> 0;
     const xs = flat.map((point) => point[0]);
     const ys = flat.map((point) => point[1]);
