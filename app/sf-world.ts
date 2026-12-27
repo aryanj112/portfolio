@@ -69,8 +69,8 @@ const MOUTH = 150;
 const SEAM = MOUTH - STRETCH.length - TUNNEL.to;
 /** Two hanging bridges in a row with a block of concrete between them, like the real one. It runs on past the edge of the map. */
 const BAY = { y: STREETS[6], shore: EAST, end: EAST + 2118, high: 56, towers: [378, 738, 1418, 1778].map((x) => EAST + x), middle: EAST + 1078 };
-/** Alcatraz: an oval of rock, steep at the edges and flat on top. */
-const ROCK = { x: EAST + 8, y: 528, rx: 185, ry: 118, high: 24, dock: { x: EAST + 30, y: 624 } };
+/** Alcatraz: a wide, low oval, level on top with an easy slope down to the water. */
+const ROCK = { x: EAST + 8, y: 470, rx: 290, ry: 180, high: 13, dock: { x: EAST + 30, y: 630 } };
 const outOnRock = (x: number, y: number) => Math.hypot((x - ROCK.x) / ROCK.rx, (y - ROCK.y) / ROCK.ry);
 
 /** Crissy Field: a beach along the water, right next to the Golden Gate Bridge. */
@@ -122,7 +122,7 @@ const hills = makeHills({ avenues: AVENUES, streets: STREETS, road: ROAD }, LAKE
 const land = (x: number, y: number) => {
   if (y >= STREETS[0]) return hills(x, y);
   const out = outOnRock(x, y);
-  return out < 1 ? ROCK.high * slope((1 - out) / 0.24) + 0.01 : 0;
+  return out < 1 ? ROCK.high * slope((1 - out) / 0.32) + 0.01 : 0;
 };
 const rise = (x: number, y: number) => {
   if (y < GOLDEN.south) return y > NORTH && Math.abs(x - middle(GOLDEN.x)) < ROAD / 2 + EDGE ? goldenDeck(y) : land(x, y);
@@ -211,12 +211,12 @@ function drawGround(ctx: Ctx, roads: Rect[], top: number, height: number) {
     }
   }
   // A dirt trail all the way around.
-  for (let i = 0; i < 1400; i += 1) {
-    const turn = (i / 1400) * Math.PI * 2;
-    r(i % 5 ? "#c9a765" : "#b39f58", Math.round(ROCK.x + Math.cos(turn) * ROCK.rx * 0.73) - 5, Math.round(ROCK.y + Math.sin(turn) * ROCK.ry * 0.73) - 4, 10, 8);
+  for (let i = 0; i < 2200; i += 1) {
+    const turn = (i / 2200) * Math.PI * 2;
+    r(i % 5 ? "#c9a765" : "#b39f58", Math.round(ROCK.x + Math.cos(turn) * ROCK.rx * 0.64) - 5, Math.round(ROCK.y + Math.sin(turn) * ROCK.ry * 0.64) - 4, 10, 8);
   }
   r("#a39d94", ROCK.x - 66, ROCK.y + 28, 132, 12);
-  r("#a39d94", ROCK.dock.x - 7, ROCK.y + 30, 14, 82);
+  r("#a39d94", ROCK.dock.x - 7, ROCK.y + 30, 14, ROCK.dock.y - ROCK.y - 14);
 
   // Crissy Field: wet sand at the water, dry sand, then the lawn and its path.
   for (let x = BEACH.from; x < BEACH.to; x += 1) {
@@ -372,7 +372,7 @@ function drawMini() {
   r("#5c8a48", RINCON);
   r("#d1492e", { x: GOLDEN.x, y: GOLDEN.north, w: ROAD, h: GOLDEN.south - GOLDEN.north });
   r("#e8e4da", { x: BAY.shore, y: BAY.y, w: WORLD_W - BAY.shore, h: ROAD });
-  r("#8f8878", { x: ROCK.x - ROCK.rx * 0.8, y: ROCK.y - 75, w: ROCK.rx * 1.6, h: 150 });
+  r("#8f8878", { x: ROCK.x - ROCK.rx * 0.8, y: ROCK.y - ROCK.ry * 0.7, w: ROCK.rx * 1.6, h: ROCK.ry * 1.4 });
   const [[ax, ay], [bx, by], [cx, cy]] = MARKET;
   for (let t = 0; t < 1; t += 0.03) {
     r("#7d7668", { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, w: 1, h: 1 });
@@ -564,12 +564,12 @@ export function buildSanFrancisco(): World {
 
   // Alcatraz. The inside is still closed.
   tower(cellhouse, ROCK.x - 59, ROCK.y + 26);
-  for (const [art, x, y] of [[beacon, 64, 22], [waterTower, -74, -4], [islandSign, 58, 78]] as const) {
+  for (const [art, x, y] of [[beacon, 64, 22], [waterTower, -74, -4], [islandSign, 62, 104]] as const) {
     const [at, front] = [ROCK.x + x, ROCK.y + y];
     cutouts.push({ x: at, y: front, z: rise(at, front), tex: toTex(render(art)) });
     solids.push({ x: at - 5, y: front - 4, w: 10, h: 8 });
   }
-  for (const [x, y] of [[-96, 20], [-88, 36], [-46, 56], [96, -8], [88, -30], [-20, -54], [40, -52], [-158, 6], [156, 14], [-70, 94], [96, 76], [-104, -72], [110, -70], [0, -100]]) plant(ROCK.x + x, ROCK.y + y);
+  for (const [x, y] of [[-96, 20], [-88, 36], [-46, 56], [96, -8], [88, -30], [-20, -54], [40, -52], [-158, 6], [156, 14], [-70, 94], [96, 76], [-104, -72], [110, -70], [0, -100], [-128, -20], [132, -26], [-60, 78], [66, -88], [-54, -90]]) plant(ROCK.x + x * 1.5, ROCK.y + y * 1.45);
   found.push({ name: "Alcatraz Island", x: ROCK.x, y: ROCK.y + 34 }, { name: "Alcatraz view", x: EAST - 262, y: STREETS[0] - 10 });
 
   // Crissy Field.

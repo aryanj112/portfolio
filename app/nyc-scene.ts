@@ -445,7 +445,7 @@ export class DriveScene {
     this.strokes += dt * 1000 * (0.45 + 0.55 * Math.min(1, Math.hypot(this.vx, this.vy) / SWIM.pace));
     [this.x, this.y] = clearOfBoats(this.time, this.x, this.y);
     // The current turns him around before he gets lost.
-    const [x, y] = [Math.max(swim.shore.x - 100, Math.min(swim.x + 390, this.x)), Math.max(330, this.y)];
+    const [x, y] = [Math.max(swim.shore.x - 100, Math.min(swim.x + 390, this.x)), Math.max(256, this.y)];
     if (x !== this.x || y !== this.y) this.onNote("The current is too strong out there");
     [this.x, this.y] = [x, y];
     const { shore } = swim;

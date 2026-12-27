@@ -104,7 +104,7 @@ const FLEET: Craft[] = [
   { id: "speedboat", x: 1170, y: 560, rx: 190, ry: 130, lap: -22, from: 0.4, wide: 4.4, long: 12, wake: 30 },
   { id: "red", x: 1170, y: 560, rx: 60, ry: 50, lap: 50, from: 0, wide: 4, long: 13, wake: 8 },
   { id: "gold", x: 3142, y: 765, rx: 120, ry: 50, lap: 64, from: 0.55, wide: 4, long: 13, wake: 8 },
-  { id: "white", x: 3512, y: 640, rx: 70, ry: 130, lap: -70, from: 0.3, wide: 4, long: 13, wake: 8 },
+  { id: "white", x: 3650, y: 640, rx: 70, ry: 130, lap: -70, from: 0.3, wide: 4, long: 13, wake: 8 },
   { id: "white", x: 570, y: 600, rx: 130, ry: 150, lap: 75, from: 0.7, wide: 4, long: 13, wake: 8 },
   { id: "fisher", x: 2572, y: 790, rx: 60, ry: 30, lap: 90, from: 0.2, wide: 6, long: 17, wake: 6 },
   { id: "kayak", x: 2752, y: 780, rx: 36, ry: 30, lap: -40, from: 0.3, wide: 2, long: 10, wake: 5 },
