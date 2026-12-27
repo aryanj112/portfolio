@@ -4005,13 +4005,435 @@ iframe {
   animation: jail-fade 0.6s ease-in both;
 }
 
+.jailFade[data-beam="true"] {
+  background: #d9fbff;
+}
+
 .jail > canvas {
   animation: jail-fade 0.7s ease-out both;
+}
+
+/* Below the Jump button on a narrow screen. */
+@media (max-width: 680px) {
+  .jail .basementSay {
+    top: 122px;
+  }
 }
 
 @keyframes jail-fade {
   from {
     opacity: 0;
+  }
+}
+
+/* What he says when the radio changes by itself. */
+.nycBubble {
+  position: absolute;
+  bottom: 41%;
+  left: calc(50% + 36px);
+  z-index: 1;
+  max-width: min(300px, 44%);
+  margin: 0;
+  padding: 8px 14px 10px;
+  border: 4px solid #3a180a;
+  background: #fffaf0;
+  color: #3a180a;
+  font-size: 1.3rem;
+  line-height: 1.2;
+  pointer-events: none;
+  animation: nyc-bubble 6s steps(24) both;
+}
+
+.nycBubble::before,
+.nycBubble::after {
+  position: absolute;
+  top: 100%;
+  left: 14px;
+  width: 16px;
+  height: 14px;
+  background: #3a180a;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  content: "";
+}
+
+.nycBubble::after {
+  top: calc(100% - 4px);
+  left: 18px;
+  width: 9px;
+  height: 9px;
+  background: #fffaf0;
+}
+
+@keyframes nyc-bubble {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  5%,
+  88% {
+    opacity: 1;
+  }
+}
+
+/* The map: point at it for names, click it for the big one. */
+.nycMapHit {
+  position: absolute;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.nycMapHit:hover,
+.nycMapHit:focus-visible {
+  outline: 3px solid #ffd257;
+}
+
+.nycMapTip {
+  position: absolute;
+  z-index: 1;
+  max-width: 250px;
+  margin: 6px 0 0;
+  padding: 4px 10px 6px;
+  border: 3px solid #3a180a;
+  background: rgba(247, 230, 192, 0.95);
+  color: #3a180a;
+  font-size: 1rem;
+  line-height: 1.2;
+  text-align: right;
+  pointer-events: none;
+}
+
+.nycMapTip b,
+.nycMapTip span {
+  display: block;
+}
+
+.nycMapTip b {
+  color: #a3252f;
+  font-size: 1.15rem;
+}
+
+.nycTrail {
+  position: absolute;
+  top: 118px;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 5px 6px 6px 12px;
+  border: 4px solid #3a180a;
+  background: #f7e6c0;
+  color: #3a180a;
+  font-size: 1.2rem;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.nycTrail svg {
+  width: 27px;
+  height: 27px;
+  fill: #c8323c;
+}
+
+.nycTrail small {
+  margin-left: 4px;
+  color: #a3252f;
+  font-size: 1.05rem;
+}
+
+.nycTrail button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.nycBigMap {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  margin: auto;
+  width: min(980px, calc(100% - 24px));
+  height: min(690px, calc(100% - 24px));
+  padding: 14px 16px 16px;
+  border: 5px solid #3a180a;
+  background: #f7e6c0;
+  color: #3a180a;
+}
+
+.nycBigMapHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.nycBigMapHead p {
+  margin: 0;
+  font-size: 1.7rem;
+}
+
+.nycBigMapHead small {
+  margin-left: 8px;
+  color: #7a4a26;
+  font-size: 1.05rem;
+}
+
+.nycBigMapBody {
+  display: flex;
+  flex: 1;
+  gap: 16px;
+  min-height: 0;
+}
+
+.nycBigMapArt {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  height: 100%;
+  max-width: 64%;
+  max-height: 100%;
+  outline: 4px solid #3a180a;
+}
+
+.nycBigMapArt canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.nycMapName {
+  position: absolute;
+  padding: 0 4px 1px;
+  background: rgba(26, 13, 8, 0.78);
+  color: #fff8e4;
+  font-size: 0.82rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  transform: translate(-50%, 8px);
+  pointer-events: none;
+}
+
+.nycMapName[data-lit="true"] {
+  visibility: hidden;
+}
+
+.nycMapDot {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+
+.nycMapDot::before,
+.nycBigMapList i {
+  position: absolute;
+  inset: 6px;
+  border: 2px solid #1a0d08;
+  background: #ffd34d;
+  content: "";
+}
+
+.nycMapDot[data-lit="true"] {
+  z-index: 3;
+}
+
+.nycMapDot[data-lit="true"]::before {
+  inset: 3px;
+  border-color: #ffffff;
+}
+
+.nycMapDot[data-seen="true"]::before,
+.nycBigMapList i[data-seen="true"] {
+  background: #58d07a;
+}
+
+.nycMapDot[data-kind="cable"] {
+  z-index: 1;
+  transition: left 250ms linear, top 250ms linear;
+}
+
+.nycMapDot[data-kind="cable"]::before {
+  inset: 5px 3px;
+}
+
+.nycBigMap [data-tint="red"][data-kind="cable"] {
+  --cable: #e0483c;
+}
+
+.nycBigMap [data-tint="blue"][data-kind="cable"] {
+  --cable: #4f97ea;
+}
+
+.nycBigMap [data-tint="green"][data-kind="cable"] {
+  --cable: #3fb870;
+}
+
+.nycBigMap [data-tint="gold"][data-kind="cable"] {
+  --cable: #ffb81f;
+}
+
+.nycMapDot[data-kind="cable"]::before,
+.nycBigMapList i[data-kind="cable"] {
+  background: var(--cable);
+}
+
+.nycMapDot[data-kind="car"]::before,
+.nycBigMapList i[data-kind="car"] {
+  background: #ffffff;
+}
+
+.nycMapDot[data-kind="exit"]::before,
+.nycBigMapList i[data-kind="exit"] {
+  background: #6fe3ff;
+}
+
+.nycMapDot > span {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: 3;
+  width: max-content;
+  max-width: 190px;
+  padding: 4px 9px 6px;
+  border: 3px solid #3a180a;
+  background: #fffaf0;
+  color: #3a180a;
+  font-family: var(--font-pixel), monospace;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.nycMapDot > span b {
+  display: block;
+  color: #a3252f;
+}
+
+.nycMapYou {
+  position: absolute;
+  z-index: 2;
+  width: 27px;
+  height: 27px;
+  fill: #ff3a2c;
+  stroke: #1a0d08;
+  stroke-width: 0.6;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.nycBigMapList {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.nycBigMapList h3 {
+  margin: 0 0 4px;
+  color: #a3252f;
+  font-size: 1.15rem;
+}
+
+.nycBigMapList ul {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.nycBigMapList button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1.05rem;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nycBigMapList button[data-lit="true"] {
+  background: #ecd09a;
+}
+
+.nycBigMapList i {
+  position: relative;
+  inset: auto;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 3px;
+}
+
+.nycBigMapList small {
+  display: block;
+  color: #7a4a26;
+  font-size: 0.92rem;
+}
+
+.nycBigMapList em {
+  color: #1d6b41;
+  font-size: 0.92rem;
+}
+
+@media (max-width: 680px) {
+  .nycMapTip {
+    display: none;
+  }
+
+  .nycTrail {
+    top: 262px;
+    font-size: 1.05rem;
+  }
+
+  .nycBigMap {
+    height: calc(100% - 24px);
+    padding: 10px;
+  }
+
+  .nycBigMapHead small {
+    display: block;
+    margin: 0;
+  }
+
+  .nycBigMapBody {
+    flex-direction: column;
+  }
+
+  .nycBigMapArt {
+    align-self: center;
+    width: 100%;
+    height: auto;
+    max-width: 100%;
+    max-height: 56%;
+  }
+
+  .nycMapName {
+    font-size: 0.7rem;
   }
 }
 

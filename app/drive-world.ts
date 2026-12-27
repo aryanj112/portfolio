@@ -1,7 +1,7 @@
 import type { Meetup } from "./knicks";
 import { type Ctx, rect, type Rect, seeded } from "./nook-pixels";
 import { type Art, drawPerson, makeCanvas, render } from "./nyc-art";
-import type { TrafficId } from "./nyc-cars";
+import { CABLE_CARS, isCable, sizeOf, type TrafficId } from "./nyc-cars";
 import type { Deck, Ground, Point, Tex, Theme, Wall } from "./nyc-render";
 import { toTex } from "./nyc-render";
 
@@ -18,7 +18,8 @@ export type Traffic = {
   heading: 1 | -1; speed: number; cruise: number; half: number; x: number; y: number; angle: number;
 };
 export type Walker = { x: number; y: number; from: number; to: number; way: 1 | -1; scared: number; frames: Tex[] };
-export type Grid = { avenues: number[]; streets: number[] };
+/** `road` is how wide the streets are, if not the usual. */
+export type Grid = { avenues: number[]; streets: number[]; road?: number };
 
 export type World = {
   start: Spot;
@@ -47,6 +48,10 @@ export type World = {
   isRoad: (x: number, y: number) => boolean;
   /** Get out and walk here. */
   park?: Rect;
+  /** A building he can walk into, and which way he faces to go in. */
+  door?: { x: number; y: number; angle: number; to: "wall" | "ferry"; note: string };
+  /** Where the teleporter drops him. */
+  drop?: Spot;
   /** Where a barge can pull up for a concert. */
   concert?: { x: number; y: number };
   /** People to drive up to; the radio makes way for them. */
@@ -106,9 +111,9 @@ export function shoreAt(outline: Shore, y: number) {
 }
 
 /** Finds the avenue or street a spot is on. */
-export function gridStreet({ avenues, streets }: Grid, avenueNames: string[], streetNames: string[], x: number, y: number, angle: number) {
-  const avenue = avenueNames[avenues.findIndex((at) => x >= at && x < at + ROAD)];
-  const street = streetNames[streets.findIndex((at) => y >= at && y < at + ROAD)];
+export function gridStreet({ avenues, streets, road = ROAD }: Grid, avenueNames: string[], streetNames: string[], x: number, y: number, angle: number) {
+  const avenue = avenueNames[avenues.findIndex((at) => x >= at && x < at + road)];
+  const street = streetNames[streets.findIndex((at) => y >= at && y < at + road)];
   const upDown = Math.abs(Math.cos(angle)) > Math.abs(Math.sin(angle));
   return (upDown ? (avenue ?? street) : (street ?? avenue)) ?? null;
 }
@@ -121,24 +126,26 @@ export const CITY_CARS: Kinds = ["cab", "cab", "cab", "black", "white", "gray", 
 /** Spreads cars along avenues and streets, half going each way. */
 export function gridTraffic(grid: Grid, seed: number, kinds: Kinds) {
   const random = seeded(seed);
+  const half = (grid.road ?? ROAD) / 2;
   const cars: Traffic[] = [];
-  const fill = (across: boolean, line: number, from: number, to: number, count: number, only?: TrafficId) => {
+  const fill = (across: boolean, line: number, from: number, to: number, count: number, only?: TrafficId | "cable") => {
     for (let i = 0; i < count; i += 1) {
-      const id = only ?? kinds[Math.floor(random() * kinds.length)];
+      const id = only === "cable" ? CABLE_CARS[cars.length % CABLE_CARS.length] : (only ?? kinds[Math.floor(random() * kinds.length)]);
       cars.push({
         id, across, line, from, to,
         at: from + ((i + 0.2 + random() * 0.5) * (to - from)) / count,
         heading: i % 2 ? 1 : -1,
         speed: 40,
         cruise: only ? 30 : 38 + random() * 22,
-        half: id === "bus" ? 24 : id === "cable" ? 19 : 14,
+        half: Math.round((id === "bus" ? 24 : isCable(id) ? 19 : 14) * sizeOf(id)),
         x: 0, y: 0, angle: 0,
       });
     }
   };
   const place = (car: Traffic) => {
     const { across, heading, line, at } = car;
-    const lane = across ? grid.streets[line] + (heading > 0 ? 35 : 13) : grid.avenues[line] + (heading < 0 ? 35 : 13);
+    const side = half * (11 / 24);
+    const lane = across ? grid.streets[line] + half + (heading > 0 ? side : -side) : grid.avenues[line] + half + (heading < 0 ? side : -side);
     car.x = across ? at : lane;
     car.y = across ? lane : at;
     car.angle = across ? (heading * Math.PI) / 2 : heading < 0 ? 0 : Math.PI;
@@ -146,10 +153,10 @@ export function gridTraffic(grid: Grid, seed: number, kinds: Kinds) {
   return {
     cars,
     place,
-    down: (avenue: number, from: number, to: number, count: number, only?: TrafficId) =>
-      fill(false, avenue, grid.streets[from] + 24, grid.streets[to] + 24, count, only),
-    across: (street: number, from: number, to: number, count: number, only?: TrafficId) =>
-      fill(true, street, grid.avenues[from] + 24, grid.avenues[to] + 24, count, only),
+    down: (avenue: number, from: number, to: number, count: number, only?: TrafficId | "cable") =>
+      fill(false, avenue, grid.streets[from] + half, grid.streets[to] + half, count, only),
+    across: (street: number, from: number, to: number, count: number, only?: TrafficId | "cable") =>
+      fill(true, street, grid.avenues[from] + half, grid.avenues[to] + half, count, only),
   };
 }
 

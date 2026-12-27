@@ -5,13 +5,15 @@ import { writeText } from "./drive-world";
 import type { Ctx } from "./nook-pixels";
 
 /** The cell house, in inches: a lobby, one very long hall of cells three floors high, and the mess hall at the end. */
-export const DOOR_Y = -170;
+export const DOOR_Y = -300;
 export const CELLS = 12;
 export const END = CELLS * CELL;
 const DEEP = 82;
 const FLOOR = 100;
 const TOP = 312;
-const LOBBY = 110;
+const LOBBY = 130;
+/** Half as wide again as the hall behind it. */
+const WIDE = 170;
 const GATE = 34;
 const ARCH = 44;
 const MESS = { x: 260, south: END + 8, north: END + 360, high: 150 };
@@ -21,7 +23,7 @@ type Rect = [x0: number, x1: number, y0: number, y1: number];
 const BODY = 12;
 /** Where he can walk: the rooms, and the openings between them. */
 const FREE: Rect[] = [
-  [-HALL + BODY, HALL - BODY, DOOR_Y + 10, -BODY],
+  [-WIDE + BODY, WIDE - BODY, DOOR_Y + 10, -BODY],
   [-GATE + 6, GATE - 6, -20, 20],
   [-HALL + BODY, HALL - BODY, BODY, END - BODY],
   [-ARCH + 6, ARCH - 6, END - 20, MESS.south + 20],
@@ -29,9 +31,13 @@ const FREE: Rect[] = [
 ];
 const TABLES: Rect[] = [[-190, -30, 1420, 1450], [10, 150, 1420, 1450]];
 const BENCHES: Rect[] = TABLES.flatMap(([x0, x1, y0, y1]): Rect[] => [[x0, x1, y0 - 30, y0 - 14], [x0, x1, y1 + 14, y1 + 30]]);
-const DESK: Rect = [22, 48, -150, -92];
+/** Straight ahead of the front door, so nobody walks past it. */
+export const DESK: Rect = [-28, 28, -136, -112];
 const COUNTER: Rect = [-250, -90, 1520, 1560];
-const SOLIDS = [...TABLES, ...BENCHES, DESK, COUNTER];
+const CABINETS: Rect = [120, 168, -60, -30];
+const PEWS: Rect[] = [[-166, -146, -270, -170], [146, 166, -270, -170]];
+const PILLARS: Rect[] = [[-127, -113, -222, -208], [113, 127, -222, -208]];
+const SOLIDS = [CABINETS, ...PEWS, ...PILLARS, ...TABLES, ...BENCHES, DESK, COUNTER];
 const inside = (x: number, y: number, [x0, x1, y0, y1]: Rect, grow = 0) => x > x0 - grow && x < x1 + grow && y > y0 - grow && y < y1 + grow;
 export const canWalk = (x: number, y: number) => FREE.some((room) => inside(x, y, room)) && !SOLIDS.some((solid) => inside(x, y, solid, 9));
 
@@ -175,6 +181,17 @@ const clock = () =>
     r("#17181c", 9, 9, 6, 2);
   });
 
+/** Scratched into the paint by someone in a hurry. */
+const scrawl = (lines: string[]) => {
+  const w = Math.max(...lines.map((line) => line.length)) * 8 + 10;
+  return art(w, lines.length * 17 + 14, (r, ctx, random) => {
+    lines.forEach((line, i) => {
+      for (const [dx, dy, ink] of [[1, 1, "rgba(30,4,6,0.7)"], [0, 0, "#8e1620"]] as const) [...line].forEach((letter, k) => big(ctx, ink, letter, 3 + k * 8 + dx, 2 + i * 17 + dy + ((k * 7 + i) % 3), 2));
+    });
+    for (let i = 0; i < w / 9; i += 1) r("#8e1620", Math.floor(random() * w), lines.length * 17 - 5, 1, 4 + Math.floor(random() * 12));
+  }, lines[0].length);
+};
+
 export function buildAlcatraz() {
   const b = new Builder();
   const lobbyWall = wall(LOBBY, 3);
@@ -189,15 +206,15 @@ export function buildAlcatraz() {
   const exit = signs(["EXIT"], "#eafff0", "#1d8a4a", 3);
 
   /* ---------- lobby ---------- */
-  b.flat(true, [-HALL, HALL, DOOR_Y, 0], 0, floor);
-  b.flat(false, [-HALL, HALL, DOOR_Y, 0], LOBBY, ceiling, { light: 0.8 });
-  b.board("n", DOOR_Y, -HALL, HALL, 0, LOBBY, lobbyWall);
+  b.flat(true, [-WIDE, WIDE, DOOR_Y, 0], 0, floor);
+  b.flat(false, [-WIDE, WIDE, DOOR_Y, 0], LOBBY, ceiling, { light: 0.8 });
+  b.board("n", DOOR_Y, -WIDE, WIDE, 0, LOBBY, lobbyWall);
   b.board("n", DOOR_Y + 0.6, -26, 26, 0, 84, doorArt("#6b4a30", "#3b2415"), { fit: true });
   b.board("n", DOOR_Y + 0.7, -20, 20, 88, 105, exit, { fit: true, glow: true });
-  b.board("e", -HALL, DOOR_Y, 0, 0, LOBBY, lobbyWall);
-  b.board("w", HALL, DOOR_Y, 0, 0, LOBBY, lobbyWall);
-  b.board("s", -4, -HALL, -GATE, 0, LOBBY, lobbyWall);
-  b.board("s", -4, GATE, HALL, 0, LOBBY, lobbyWall);
+  b.board("e", -WIDE, DOOR_Y, 0, 0, LOBBY, lobbyWall);
+  b.board("w", WIDE, DOOR_Y, 0, 0, LOBBY, lobbyWall);
+  b.board("s", -4, -WIDE, -GATE, 0, LOBBY, lobbyWall);
+  b.board("s", -4, GATE, WIDE, 0, LOBBY, lobbyWall);
   b.board("s", -4, -GATE, GATE, 86, LOBBY, lobbyWall);
   b.board("s", -4.6, -31, 31, 89, 105, signs(["CELL HOUSE"], "#f4efe4", "#39424a", 1), { fit: true, light: 1.2 });
   b.board("e", -GATE, -4, 4, 0, 86, steel);
@@ -207,18 +224,21 @@ export function buildAlcatraz() {
     for (let x = 0; x < 54; x += 7) r("#59636a", x, 0, 2, 86);
     for (const y of [0, 28, 56, 83]) r("#6b7479", 0, y, 54, 3);
   }), 1);
-  b.box(DESK, 0, 32, wood, "#8f6038");
-  b.box([28, 40, -142, -128], 32, 33, "#f4efe4");
-  b.box([30, 42, -112, -100], 32, 44, dark);
-  b.board("w", 29.8, -111, -101, 34, 43, mat("#58c0a0", 0.1), { glow: true });
-  b.box([24, 30, -122, -118], 32, 38, "#c8323c");
-  b.box([84, 108, -50, -10], 0, 56, steel, dark);
-  for (const z of [6, 24, 42]) b.board("w", 83.6, -48, -12, z, z + 14, mat("#6f7a81", 0.05));
-  b.box([-108, -92, -140, -50], 0, 18, wood);
-  b.board("e", -HALL + 0.6, -136, -66, 44, 84, mugshots(), { fit: true, light: 1.15 });
-  b.board("w", HALL - 0.6, -150, -92, 52, 84, signs(["DO NOT TALK", "TO THE", "PRISONERS"], "#b3202c", "#f4efe4"), { fit: true, light: 1.15 });
-  b.board("s", -4.6, -98, -44, 50, 76, signs(["CLOSED", "SINCE 1963"], "#2c3035", "#e6dcc0"), { fit: true, light: 1.15 });
-  b.flat(false, [-50, 50, -100, -76], LOBBY - 1, lamp, { glow: true });
+  b.box(DESK, 0, 31, wood, "#8f6038");
+  b.box([-20, -6, -132, -120], 31, 32, "#f4efe4");
+  b.box([12, 24, -128, -116], 31, 42, dark);
+  b.board("s", -128.4, 13, 23, 33, 41, signs(["OFF"], "#30363b", "#58c0a0"), { fit: true, glow: true });
+  b.box([2, 8, -132, -127], 31, 36, "#c8323c");
+  b.board("s", -136.6, -22, 22, 10, 25, signs(["VISITORS", "NONE"], "#f4efe4", "#39424a"), { fit: true, light: 1.2 });
+  b.box(CABINETS, 0, 56, steel, dark);
+  for (const z of [6, 24, 42]) for (const x of [121, 145]) b.board("s", -60.6, x, x + 22, z, z + 13, mat("#6f7a81", 0.05));
+  for (const pew of PEWS) b.box(pew, 0, 18, wood);
+  b.board("e", -WIDE + 0.6, -150, -70, 44, 90, mugshots(), { fit: true, light: 1.15 });
+  b.board("s", -4.6, 48, 116, 48, 84, signs(["DO NOT TALK", "TO THE", "PRISONERS"], "#b3202c", "#f4efe4"), { fit: true, light: 1.15 });
+  b.board("s", -4.6, -112, -48, 50, 78, signs(["CLOSED", "SINCE 1963"], "#2c3035", "#e6dcc0"), { fit: true, light: 1.15 });
+  b.board("w", WIDE - 0.6, -190, -120, 40, 84, scrawl(["GO", "BACK"]), { fit: true });
+  for (const x of [-120, 120]) b.box([x - 7, x + 7, -222, -208], 0, LOBBY, "#8b8f8e");
+  for (const y of [-240, -110]) b.flat(false, [-50, 50, y, y + 24], LOBBY - 1, lamp, { glow: true });
 
   /* ---------- the hall ---------- */
   for (let y = 0; y < END; y += 50) {
@@ -237,6 +257,8 @@ export function buildAlcatraz() {
   for (const [from, to, low] of [[-HALL, -GATE, 0], [GATE, HALL, 0], [-GATE, GATE, 86]]) b.board("n", 4, from, to, low, TOP, hallWall);
   b.board("n", 4.6, -26, 26, 92, 114, exit, { fit: true, glow: true });
   for (const [from, to, low] of [[-HALL, -ARCH, 0], [ARCH, HALL, 0], [-ARCH, ARCH, 96]]) b.board("s", END, from, to, low, TOP, hallWall);
+  b.board("s", END - 0.6, 48, 106, 34, 76, scrawl(["IT ONLY", "MOVES IN", "THE DARK"]), { fit: true });
+  b.board("s", END - 0.6, -106, -50, 40, 72, scrawl(["DONT", "SLEEP"]), { fit: true });
   b.board("s", END - 0.6, -34, 34, 102, 118, signs(["MESS HALL"], "#f4efe4", "#39424a"), { fit: true, light: 1.2 });
   b.board("s", END - 0.6, -14, 14, 132, 160, clock(), { fit: true, light: 1.2 });
   const back = railing();
@@ -316,6 +338,7 @@ export function buildAlcatraz() {
   b.board("s", north - 0.6, -220, -130, 76, 110, signs(["TODAY", "GREEN JELLO"], "#f4efe4", "#2c4a3a", 1), { fit: true, light: 1.2 });
   b.board("s", north - 0.6, 60, 170, 62, 96, signs(["NOTHING IS", "HAPPENING HERE"], "#b3202c", "#f4efe4"), { fit: true, light: 1.15 });
   for (const at of [-170, 0, 170]) b.flat(false, [at - 30, at + 30, 1370, 1394], high - 1, lamp, { glow: true });
+  b.board("e", -MESS.x + 0.6, 1290, 1400, 46, 92, scrawl(["THEY HEAR", "EVERYTHING"]), { fit: true });
   // D block. Shut, for now.
   b.board("w", x - 0.6, LAB.y0, LAB.y1, 0, 84, steelDoor(), { fit: true, light: 1.1 });
   b.board("w", x - 0.8, LAB.y0 + 13, LAB.y0 + 29, 58, 68, art(16, 10, (r) => {

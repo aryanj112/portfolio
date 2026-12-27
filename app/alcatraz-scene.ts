@@ -1,5 +1,6 @@
+import type { Room, WayOut } from "./alcatraz";
 import type { JailAudio } from "./alcatraz-audio";
-import { buildBody, drawBody, type Line, PEOPLE, type Person, type Pose } from "./alcatraz-people";
+import { buildBody, buildShade, drawBody, type Line, PEOPLE, type Person, type Pose } from "./alcatraz-people";
 import { buildAlcatraz, canWalk, DOOR_Y, END, LAB } from "./alcatraz-world";
 import type { Deed, Move } from "./basement-scene";
 import { mat } from "./basement-art";
@@ -12,7 +13,8 @@ const RUN = 146;
 const TURN = 1.95;
 /** Secrets it takes before the guards have had enough. */
 const TOO_MANY = 2;
-const LIT: Vec = [0.84, 0.88, 0.9];
+/** Barely any light but the flashlight. */
+const LIT: Vec = [0.4, 0.45, 0.5];
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 const near = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
@@ -20,14 +22,14 @@ type Body = Pose & { person: Person; parts: ReturnType<typeof buildBody>; stride
 type Chaser = Pose & { parts: ReturnType<typeof buildBody>; stride: number; side: number };
 
 /** Inside the prison that is supposed to be empty, through his own eyes. */
-export class AlcatrazScene {
+export class AlcatrazScene implements Room {
   readonly moves = new Set<Move>();
   onSay: (text: string | null) => void = () => {};
   onDeed: (deed: Deed | null) => void = () => {};
   onTalk: (person: Person | null) => void = () => {};
   onAlarm: () => void = () => {};
   /** Out of the front door: on his own, chased out, or thrown out. */
-  onOut: (how: "left" | "ran" | "caught") => void = () => {};
+  onOut: (how: WayOut) => void = () => {};
 
   private readonly panels = buildAlcatraz();
   private readonly renderer = new RoomRenderer();
@@ -44,12 +46,20 @@ export class AlcatrazScene {
   private time = 0;
   private talking: Body | null = null;
   private readonly told = new Set<string>();
+  /** Everything already said. Nobody repeats themselves in here. */
+  private readonly used = new Set<Line>();
   /** Seconds until the guards come in, once they have heard enough. */
   private fuse: number | null = null;
   /** Seconds since the alarm went off. */
   private raid: number | null = null;
   private dip = 0;
   private hush = 0;
+  /** The tall one. It is never there for long. */
+  private shade: (Pose & { left: number; close: boolean }) | null = null;
+  private readonly shadeParts = buildShade();
+  private haunt = 11;
+  private haunts = 0;
+  private spooked = false;
   private deed: Deed | null = null;
   private done = false;
   private ambient: Vec = [0, 0, 0];
@@ -61,6 +71,7 @@ export class AlcatrazScene {
   ) {
     audio.door();
     audio.startRoom();
+    audio.startScore(() => (this.raid !== null ? 1 : this.shade ? 0.75 : this.told.size * 0.25));
   }
 
   /** In the middle of a conversation. */
@@ -99,7 +110,7 @@ export class AlcatrazScene {
       if (!body) return;
       this.talking = body;
       this.moves.clear();
-      this.audio.mumble(body.person.guard);
+      if (!body.person.asks.every((line) => this.used.has(line))) this.audio.mumble(body.person.guard);
       this.onSay(null);
       this.onTalk(body.person);
     }
@@ -108,19 +119,30 @@ export class AlcatrazScene {
   /** He said something. The secrets add up. */
   hear(line: Line) {
     const { talking, audio } = this;
-    if (!talking) return;
+    if (!talking || this.used.has(line)) return;
+    this.used.add(line);
     audio.mumble(talking.person.guard);
     if (!line.secret || this.told.has(talking.person.id)) return;
     this.told.add(talking.person.id);
     this.dip = 1;
     audio.crackle();
-    if (this.told.size >= TOO_MANY) this.fuse = 4.2;
+    if (this.told.size >= TOO_MANY) this.fuse = 6.5;
   }
 
   endTalk() {
     if (!this.talking) return;
+    const { id } = this.talking.person;
     this.talking = null;
     this.onTalk(null);
+    if (id === "nobody" && !this.spooked && this.fuse === null) {
+      // It is right there when he turns around.
+      this.spooked = true;
+      this.dip = 1;
+      this.audio.whisper();
+      const [x, y] = [this.x - Math.sin(this.yaw) * 78, this.y - Math.cos(this.yaw) * 78];
+      this.shade = { x, y, yaw: this.yaw, swing: 0, left: 14, close: true };
+      return;
+    }
     // Leaving early doesn't help.
     if (this.fuse !== null) this.fuse = Math.min(this.fuse, 0.7);
     else if (this.told.size === 1 && this.dip > 0) this.say("the lights just flickered. did someone hear that?", 4);
@@ -133,6 +155,47 @@ export class AlcatrazScene {
     this.audio.alarm(false);
     if (how !== "caught") this.audio.door();
     this.onOut(how);
+  }
+
+  /** Every so often something is wrong in here. */
+  private creep(s: number) {
+    const { shade } = this;
+    if (shade) {
+      const [dx, dy] = [shade.x - this.x, shade.y - this.y];
+      const gap = Math.hypot(dx, dy);
+      const seen = Math.abs(near(Math.atan2(dx, dy) - this.yaw)) < 0.62;
+      shade.yaw = Math.atan2(-dx, -dy);
+      shade.left -= s;
+      if (shade.close && seen && gap < 170 && shade.left > 1) {
+        shade.left = 1;
+        this.audio.sting(this.still);
+      }
+      if (shade.left <= 0 || (!shade.close && gap < 250) || this.raid !== null) {
+        this.shade = null;
+        this.dip = 1;
+        this.audio.crackle();
+      }
+      return;
+    }
+    if (this.talking || this.raid !== null || this.fuse !== null || (this.haunt -= s) > 0) return;
+    this.haunt = 13 + Math.random() * 9;
+    const kind = this.haunts % 3;
+    const way = Math.cos(this.yaw) > 0 ? 1 : -1;
+    const y = this.y + way * 430;
+    if (kind === 0 && Math.abs(Math.sin(this.yaw)) < 0.6 && y > 40 && y < END - 40) {
+      // At the far end of the hall, just standing.
+      this.shade = { x: -34, y, yaw: 0, swing: 0, left: 5, close: false };
+      this.dip = 1;
+      this.audio.crackle();
+    } else if (kind === 1) {
+      this.audio.whisper();
+      this.say("...did someone just say your name?", 3);
+    } else if (kind === 2) {
+      this.dip = 1;
+      this.audio.clang(0.9);
+      this.say("a cell door just closed by itself", 3);
+    } else return;
+    this.haunts += 1;
   }
 
   /** Someone he could talk to, or a door, in front of him. */
@@ -169,6 +232,7 @@ export class AlcatrazScene {
   update(ms: number) {
     const s = ms / 1000;
     this.time += s;
+    if (this.time >= 1.4 && this.time - s < 1.4 && !this.talking) this.say("HEY! You! Come here.", 3.5);
     if (this.done) return;
     this.dip = Math.max(0, this.dip - s * 0.45);
     if (this.leap.up) {
@@ -183,6 +247,7 @@ export class AlcatrazScene {
     if (this.talking) this.face(s);
     else this.walk(s);
     this.movePeople(s);
+    this.creep(s);
     if (this.raid !== null) this.chase(s);
     if (this.hush > 0 && (this.hush -= s) <= 0) this.onSay(null);
 
@@ -256,7 +321,7 @@ export class AlcatrazScene {
         body.y += body.way * 34 * s;
         body.stride += s * 4.6;
       }
-      const wanted = watching && !body.sits ? Math.atan2(this.x - body.x, this.y - body.y) : walking ? (body.way > 0 ? 0 : Math.PI) : person.yaw;
+      const wanted = watching && !body.sits && !person.away ? Math.atan2(this.x - body.x, this.y - body.y) : walking ? (body.way > 0 ? 0 : Math.PI) : person.yaw;
       body.yaw += near(wanted - body.yaw) * (1 - Math.exp(-s * 5));
       body.swing = walking && !this.still ? Math.sin(body.stride) * 0.5 : body.swing * Math.exp(-s * 8);
       body.breath = this.still ? 0 : Math.sin(this.time * 1.8 + person.x) * 0.3;
@@ -298,6 +363,8 @@ export class AlcatrazScene {
       // Through the openings one after another.
       if (guard.y > END - 4 && this.y < END) [toX, toY] = [guard.side * 0.6, END - 20];
       else if (guard.y > -4 && this.y < 0 && guard.y < 70) [toX, toY] = [guard.side * 0.5, -20];
+      // Around the front desk, on both sides.
+      else if (guard.y <= -4 && guard.y > -150 && this.y < -120) [toX, toY] = [Math.sign(guard.side) * 62, guard.y > -80 && Math.abs(guard.x) < 48 ? guard.y - 12 : -160];
       const wanted = Math.atan2(toX - guard.x, toY - guard.y);
       guard.yaw += near(wanted - guard.yaw) * (1 - Math.exp(-s * 9));
       // Close behind, but beatable: they are slower up close and catch up from far away.
@@ -332,13 +399,14 @@ export class AlcatrazScene {
     const seen = ({ x, y }: { x: number; y: number }) => (x - this.x) * Math.sin(this.yaw) + (y - this.y) * Math.cos(this.yaw) > -20;
     for (const body of this.people) if (seen(body)) drawBody(body.parts, body, put, Math.abs(body.x) > 112 && body.y < END ? 0.9 : 1);
     for (const guard of this.chasers) if (seen(guard)) drawBody(guard.parts, guard, put);
+    if (this.shade) drawBody(this.shadeParts, this.shade, put);
     // Sal's spoon.
     const sal = this.people.find(({ person }) => person.id === "sal")!;
     const lift = 50 + (this.still ? 0 : Math.sin(this.time * 1.7) * 3);
     const [sx, sy] = [sal.x - 9, sal.y + 15];
     put({ o: [sx, sy, lift + 7], u: [0, 1.2, 0], v: [0, 0, -7], tex: this.spoon, across: 2, down: 7, light: 1.3 });
     put({ o: [sx, sy - 0.9, lift + 10], u: [0, 3, 0], v: [0, 0, -4], tex: this.spoon, across: 3, down: 4, light: 1.3 });
-    renderer.light({ ambient: this.ambient, gloom: 0.0007, torch: null });
+    renderer.light({ ambient: this.ambient, gloom: 0.0016, torch: { x: 0.5, y: 0.5, power: this.dip > 0 ? 0.75 - this.dip * 0.4 : 0.75 } });
     ctx.putImageData(renderer.image, 0, 0);
   }
 }

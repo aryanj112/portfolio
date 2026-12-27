@@ -130,7 +130,7 @@ const banner = (back: boolean): Art => ({
   },
 });
 
-const MEETUP_SCALE = 0.42;
+const MEETUP_SCALE = 0.319;
 const TURN_MS = 2400;
 const GAP = 13;
 

@@ -26,38 +26,72 @@ const CONTROLS = [
   ["H", "hide this"],
 ];
 const LEAVE_MS = 700;
-export type WayOut = "left" | "ran" | "caught";
+export type WayOut = "left" | "ran" | "caught" | "beam";
+
+/** Somewhere to walk around indoors and talk to people. */
+export interface Room {
+  readonly moves: Set<Move>;
+  readonly busy: boolean;
+  onSay: (text: string | null) => void;
+  onDeed: (deed: Deed | null) => void;
+  onTalk: (person: Person | null) => void;
+  onAlarm: () => void;
+  onOut: (how: WayOut) => void;
+  look(dx: number, dy: number): void;
+  jump(): void;
+  act(): void;
+  hear(line: Line): void;
+  endTalk(): void;
+  poke(x: number, only?: boolean): boolean;
+  update(ms: number): void;
+  draw(ctx: CanvasRenderingContext2D, w: number, h: number): void;
+}
 
 /** Whoever he is talking to, along the bottom. */
-function Talk({ person, onSay, onBye }: { person: Person; onSay: (line: Line) => void; onBye: () => void }) {
-  const [now, setNow] = useState({ reply: person.hello, asks: person.asks });
+export function Talk({ person, used, onSay, onBye }: { person: Person; used: Line[]; onSay: (line: Line) => void; onBye: () => void }) {
+  const fresh = (lines: Line[]) => lines.filter((line) => !used.includes(line));
+  const [now, setNow] = useState<{ reply: string; more: Line[] }>({ reply: fresh(person.asks).length ? person.hello : "I already told you everything.", more: [] });
+  // What that answer leads to first, then whatever is left.
+  const asks = fresh(now.more).length ? fresh(now.more) : fresh(person.asks);
   const box = useRef<HTMLDivElement>(null);
   const latest = useRef<(index: number) => void>(() => {});
   const pick = (line: Line) => {
     onSay(line);
-    setNow(({ asks }) => ({ reply: line.reply, asks: line.then ?? (asks.length && person.asks.includes(line) ? person.asks : asks) }));
+    setNow(({ more }) => ({ reply: line.reply, more: line.then ?? more }));
   };
   useEffect(() => {
     latest.current = (index) => {
-      if (index === now.asks.length) onBye();
-      else if (now.asks[index]) pick(now.asks[index]);
+      if (index === asks.length) onBye();
+      else if (asks[index]) pick(asks[index]);
     };
   });
   useEffect(() => {
-    box.current?.querySelector("button")?.focus();
     const press = (event: KeyboardEvent) => {
-      if (/^Digit[1-9]$/.test(event.code) && !event.repeat) latest.current(Number(event.code.slice(5)) - 1);
+      if (/^Digit[1-9]$/.test(event.code) && !event.repeat) {
+        event.stopImmediatePropagation();
+        latest.current(Number(event.code.slice(5)) - 1);
+      }
     };
     window.addEventListener("keydown", press, true);
     return () => window.removeEventListener("keydown", press, true);
   }, []);
+  // Nothing left to say: time to read the last answer, then it ends by itself.
+  const over = asks.length === 0;
+  const reading = 1800 + now.reply.length * 48;
+  useEffect(() => {
+    if (!over) return;
+    const timer = window.setTimeout(() => latest.current(0), reading);
+    return () => window.clearTimeout(timer);
+  }, [over, reading]);
+  // The line he picked is gone, so move on to the next one.
+  useEffect(() => box.current?.querySelector("button")?.focus(), [asks.length]);
   return (
     <div ref={box} className="mayorTalk jailTalk" role="group" aria-label={`Talking to ${person.name}`}>
       <p role="status">
         <b>{person.name}:</b> {now.reply}
       </p>
       <div className="mayorAsks">
-        {now.asks.map((line) => (
+        {asks.map((line) => (
           <button key={line.ask} type="button" className="pixelButton" onClick={() => pick(line)}>
             {line.ask}
           </button>
@@ -72,17 +106,24 @@ function Talk({ person, onSay, onBye }: { person: Person; onSay: (line: Line) =>
 
 /** Inside Alcatraz: abandoned, officially. */
 export function Alcatraz({ audio, onExit }: { audio: JailAudio; onExit: (how: WayOut) => void }) {
+  return <Indoors name="Alcatraz" opening="It's supposed to be empty in here. Look around" make={(still) => new AlcatrazScene(still, audio)} onExit={onExit} />;
+}
+
+/** Any place seen from the inside: walking, talking and the way out. */
+export function Indoors({ name, opening, make, onExit }: { name: string; opening: string; make: (still: boolean) => Room; onExit: (how: WayOut) => void }) {
+  const [build] = useState(() => make);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const sceneRef = useRef<AlcatrazScene | null>(null);
+  const sceneRef = useRef<Room | null>(null);
   const exitRef = useRef(onExit);
   const dragRef = useRef<{ x: number; y: number; moved: number } | null>(null);
   const [deed, setDeed] = useState<Deed | null>(null);
   const [saying, setSaying] = useState<string | null>(null);
   const [person, setPerson] = useState<Person | null>(null);
+  const [used, setUsed] = useState<Line[]>([]);
   const [out, setOut] = useState<WayOut | null>(null);
   const [alarm, setAlarm] = useState(false);
-  const [hint, setHint] = useState<string | null>("It's supposed to be empty in here. Look around");
+  const [hint, setHint] = useState<string | null>(opening);
   const [showControls, setShowControls] = useState(true);
 
   useEffect(() => {
@@ -107,7 +148,7 @@ export function Alcatraz({ audio, onExit }: { audio: JailAudio; onExit: (how: Wa
     const output = canvas?.getContext("2d");
     if (!stage || !canvas || !output) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const scene = new AlcatrazScene(still, audio);
+    const scene = build(still);
     sceneRef.current = scene;
     scene.onSay = setSaying;
     scene.onDeed = setDeed;
@@ -190,7 +231,7 @@ export function Alcatraz({ audio, onExit }: { audio: JailAudio; onExit: (how: Wa
       window.removeEventListener("blur", letGo);
       sceneRef.current = null;
     };
-  }, [audio]);
+  }, [build]);
 
   const hold = (move: Move) => {
     const release = () => sceneRef.current?.moves.delete(move);
@@ -219,7 +260,7 @@ export function Alcatraz({ audio, onExit }: { audio: JailAudio; onExit: (how: Wa
       ref={stageRef}
       className="nycDrive basement jail"
       role="application"
-      aria-label="Inside Alcatraz. W A S D or arrow keys to walk, Space to jump, X to talk to someone or use a door, number keys to pick what to say, H to hide the controls list, Escape to go back outside."
+      aria-label={`Inside ${name}. W A S D or arrow keys to walk, Space to jump, X to talk to someone or use a door, number keys to pick what to say, H to hide the controls list, Escape to go back outside.`}
       tabIndex={-1}
     >
       <canvas
@@ -268,7 +309,10 @@ export function Alcatraz({ audio, onExit }: { audio: JailAudio; onExit: (how: Wa
           {saying}
         </p>
       )}
-      {person && <Talk key={person.id} person={person} onSay={(line) => sceneRef.current?.hear(line)} onBye={() => sceneRef.current?.endTalk()} />}
+      {person && <Talk key={person.id} person={person} used={used} onSay={(line) => {
+        sceneRef.current?.hear(line);
+        setUsed((lines) => [...lines, line]);
+      }} onBye={() => sceneRef.current?.endTalk()} />}
       {deed && !person && (
         <button type="button" className="pixelButton nycHop" onPointerDown={(event) => event.preventDefault()} onClick={() => sceneRef.current?.act()}>
           {deed.label} <kbd>X</kbd>
@@ -289,7 +333,7 @@ export function Alcatraz({ audio, onExit }: { audio: JailAudio; onExit: (how: Wa
           </button>
         ))}
       </div>
-      {out && <div className="jailFade" />}
+      {out && <div className="jailFade" data-beam={out === "beam"} />}
     </div>
   );
 }

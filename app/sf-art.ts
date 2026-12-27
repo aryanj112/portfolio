@@ -143,7 +143,8 @@ const coit: Art = {
   },
 };
 
-const ferryBuilding: Art = {
+/** Stands on the water side of the Embarcadero, looking up Market Street. */
+export const ferryBuilding: Art = {
   w: 136,
   h: 104,
   draw: (r) => {
@@ -380,18 +381,17 @@ const chinatown: Art = {
 
 export const sfLandmarks: { name: string; art: Art; column: number; row: number; x: number }[] = [
   { name: "Palace of Fine Arts", art: fineArts, column: 3, row: 0, x: 14 },
-  { name: "Ghirardelli Square", art: ghirardelli, column: 5, row: 0, x: 14 },
-  { name: "Fisherman's Wharf", art: wharf, column: 6, row: 0, x: 20 },
-  { name: "Coit Tower", art: coit, column: 8, row: 1, x: 60 },
-  { name: "Chinatown", art: chinatown, column: 7, row: 2, x: 30 },
-  { name: "Transamerica Pyramid", art: transamerica, column: 8, row: 2, x: 52 },
-  { name: "Ferry Building", art: ferryBuilding, column: 8, row: 3, x: 8 },
-  { name: "Salesforce Tower", art: salesforce, column: 8, row: 5, x: 74 },
-  { name: "City Hall", art: cityHall, column: 5, row: 5, x: 10 },
-  { name: "Painted Ladies", art: paintedLadies, column: 4, row: 6, x: 8 },
-  { name: "Oracle Park", art: oraclePark, column: 8, row: 7, x: 8 },
-  { name: "Mission Dolores", art: missionDolores, column: 5, row: 8, x: 40 },
-  { name: "Castro Theatre", art: castro, column: 3, row: 9, x: 44 },
+  { name: "Ghirardelli Square", art: ghirardelli, column: 8, row: 0, x: 14 },
+  { name: "Fisherman's Wharf", art: wharf, column: 9, row: 0, x: 20 },
+  { name: "Coit Tower", art: coit, column: 11, row: 1, x: 60 },
+  { name: "Chinatown", art: chinatown, column: 10, row: 2, x: 30 },
+  { name: "Transamerica Pyramid", art: transamerica, column: 11, row: 2, x: 52 },
+  { name: "Salesforce Tower", art: salesforce, column: 11, row: 5, x: 74 },
+  { name: "City Hall", art: cityHall, column: 8, row: 5, x: 10 },
+  { name: "Painted Ladies", art: paintedLadies, column: 7, row: 6, x: 8 },
+  { name: "Oracle Park", art: oraclePark, column: 11, row: 7, x: 8 },
+  { name: "Mission Dolores", art: missionDolores, column: 8, row: 8, x: 40 },
+  { name: "Castro Theatre", art: castro, column: 6, row: 9, x: 44 },
   { name: "Sutro Tower", art: sutro, column: 2, row: 10, x: 52 },
 ];
 export const greenhouse = conservatory;

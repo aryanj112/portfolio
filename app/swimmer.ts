@@ -28,21 +28,26 @@ export function filmSwim(lap: Lap, length: number, still: boolean, end: { back: 
 /** Front crawl. */
 export function drawSwimmer(renderer: Renderer, { x, y, angle, time, effort }: { x: number; y: number; angle: number; time: number; effort: number }, still: boolean) {
   const beat = still ? 0.6 : time / 230;
-  const [skin, shirt, hair] = ["#b0764e", "#2f4a86", "#17131a"];
+  // The same person who was standing on the shore: curls, puffer vest, red sleeves, light jeans, white sneakers.
+  const [skin, vest, seam, sleeve, jeans, shoe, hair, curl] = ["#bd7f56", "#2b3047", "#434a69", "#a5202f", "#bccfdc", "#f4efe4", "#231814", "#49322a"];
   const body: Block[] = [
-    block(shirt, [-2.6, 2.6], [-5, 2.4], [-1, 1.7]),
-    block(skin, [-1.6, 1.6], [2.6, 6], [0, 3]),
-    block(hair, [-1.8, 1.8], [2.4, 5], [1.5, 3.7]),
+    block(vest, [-2.9, 2.9], [-5, 2.6], [-1, 1.9]),
+    ...[-3.6, -1.2, 1.2].map((at) => block(seam, [-3, 3], [at, at + 0.6], [-0.8, 2])),
+    block(sleeve, [-1.7, 1.7], [2.4, 3.2], [0, 2]),
+    block(skin, [-1.8, 1.8], [3, 6.6], [0, 3]),
+    block(hair, [-2.6, 2.6], [2.8, 6], [1.4, 4.4]),
+    ...[[-2.2, 3.4], [0, 3], [2.2, 3.4], [-1.3, 5.4], [1.3, 5.4], [0, 4.4]].map(([cx, cy], i) => block(i % 2 ? curl : hair, [cx - 0.9, cx + 0.9], [cy - 0.9, cy + 0.9], [3.4, 5.1])),
   ];
   for (const side of [-1, 1]) {
     // One arm reaches over while the other pulls through the water.
     const turn = beat + (side > 0 ? Math.PI : 0);
     for (const [i, out] of [1.6, 3.4, 5.2, 7].entries()) {
       const [py, pz] = [1.4 + Math.cos(turn) * out, 0.7 + Math.sin(turn) * out * 0.8];
-      body.push(block(i ? skin : shirt, [side * 3.4 - 0.9, side * 3.4 + 0.9], [py - 1.1, py + 1.1], [pz - 0.8, pz + 0.8]));
+      body.push(block(i < 3 ? sleeve : skin, [side * 3.6 - 0.9, side * 3.6 + 0.9], [py - 1.1, py + 1.1], [pz - 0.8, pz + 0.8]));
     }
     const kick = Math.sin(beat * 2.6 + (side > 0 ? Math.PI : 0)) * 0.9;
-    body.push(block("#1b1d27", [side * 1.4 - 1, side * 1.4 + 1], [-11, -5], [kick - 0.4, kick + 1]));
+    body.push(block(jeans, [side * 1.4 - 1.1, side * 1.4 + 1.1], [-10, -5], [kick - 0.4, kick + 1.2]));
+    body.push(block(shoe, [side * 1.4 - 1.1, side * 1.4 + 1.1], [-12, -10], [kick - 0.6, kick + 1.3]));
   }
   const roll = still ? 0 : Math.sin(beat) * 0.16;
   drawBlocks(renderer, body, { x, y, z: DEEP + 0.4, angle, pitch: 0.04, roll, scale: 1 });

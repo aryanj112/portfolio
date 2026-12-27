@@ -38,6 +38,7 @@ export function DriveRadio({
   paused,
   crackle,
   gate,
+  gone,
   onSong,
 }: {
   audio: MusicAudio;
@@ -50,11 +51,13 @@ export function DriveRadio({
   crackle: boolean;
   /** On the Golden Gate Bridge, where only Malcolm Todd plays. */
   gate: boolean;
+  /** At Alcatraz there is no signal, no iPod, nothing. */
+  gone: boolean;
   /** What is on, and which station it is from. */
   onSong: (song: Song | null, station: StationId) => void;
 }) {
   const [power, setOn] = useState(true);
-  const on = power && !paused;
+  const on = power && !paused && !gone;
   const [spots, setSpots] = useState(() => ({ ny: anySong("ny"), sf: anySong("sf"), india: anySong("india"), bieber: anySong("bieber"), adele: anySong("adele") }));
   /** Songs in a row that never got going. */
   const failures = useRef(0);
@@ -106,9 +109,9 @@ export function DriveRadio({
     setOn((now) => !now);
   };
 
-  const latest = useRef({ skip, tune, toggle, switchStation, onSong });
+  const latest = useRef({ skip, tune, toggle, switchStation, onSong, gone });
   useEffect(() => {
-    latest.current = { skip, tune, toggle, switchStation, onSong };
+    latest.current = { skip, tune, toggle, switchStation, onSong, gone };
   });
 
   useEffect(() => {
@@ -135,7 +138,7 @@ export function DriveRadio({
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (latest.current.gone || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.code === "KeyR") latest.current.toggle();
       else if (event.code === "KeyE") latest.current.switchStation();
       else if (event.code === "KeyF") latest.current.tune(1);
@@ -145,6 +148,7 @@ export function DriveRadio({
     return () => window.removeEventListener("keydown", press);
   }, []);
 
+  if (gone) return null;
   const link = (
     <a href={spotifyUrl(song)} target="_blank" rel="noreferrer" title={song.title} aria-label={`${song.title} by ${song.artist}, opens on Spotify`}>
       {song.title}

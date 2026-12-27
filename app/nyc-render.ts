@@ -41,6 +41,8 @@ export function rowOf(stretch: Stretch | undefined, y: number) {
 }
 /** How far the water lies below the streets. */
 export const WATER_DROP = 10;
+/** A beach slopes into the water instead of ending in a wall. */
+const WET_SAND = 0xff7cb0cb;
 /** Colors past this one are the same colors with a tire track over them. */
 export const TRACK = 128;
 const STRIP = 1000;
@@ -303,7 +305,7 @@ export class Renderer {
           if (depth[at] <= deep) continue;
           if (bank) {
             // The far bank gets in the way first: a stone seawall.
-            color[at] = tint((Math.floor(edgeX / 9) + Math.floor(edgeY / 9)) % 2 ? 0xff6f6964 : 0xff7d7670, keep, r, g, b);
+            color[at] = tint(colors[cells[Math.max(0, Math.min(gh - 1, Math.floor(rowOf(stretch, wy)))) * gw + Math.max(0, Math.min(gw - 1, Math.floor(wx)))]] === WET_SAND ? 0xff70a2bd : (Math.floor(edgeX / 9) + Math.floor(edgeY / 9)) % 2 ? 0xff6f6964 : 0xff7d7670, keep, r, g, b);
             depth[at] = deep;
             continue;
           }

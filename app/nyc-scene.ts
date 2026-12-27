@@ -6,9 +6,10 @@ import { strollAt } from "./knicks";
 import { type Ctx, rect, type Rect } from "./nook-pixels";
 import { comet, drawScreens, grudge, makeCanvas, render } from "./nyc-art";
 import type { Ride } from "./car-sound";
+import { clearOfBoats, drawBay } from "./bay-boats";
 import { WATER_DROP } from "./nyc-render";
 import { drawSwimmer, filmSwim, type Lap, LAP_FADE, LAP_MS, swimAt } from "./swimmer";
-import { drawCar3d, drawShadow3d, type Stance } from "./nyc-cars";
+import { block, drawBlocks, drawCar3d, drawShadow3d, glow, isCable, type CableId, type Stance } from "./nyc-cars";
 import { Renderer, toTex, TRACK, type Tex } from "./nyc-render";
 import { buildNewYork } from "./nyc-world";
 import { buildSanFrancisco } from "./sf-world";
@@ -41,12 +42,24 @@ const POP_MS = 500;
 const CAMERA = { back: 92, up: 24 };
 /** On foot: closer, lower and a lot slower. */
 const ON_FOOT = { back: 66, up: 20, run: 112, walk: 48, turn: 2.7, mph: 0.06 };
+/** Crouched low, hood up. */
+const HOODED = [
+  block("#23262e", [-3.4, 3.4], [-3, 3.4], [0, 5]),
+  block("#2f3440", [-3.8, 3.8], [-2.6, 2.4], [4, 12], { front: 0.6, back: 0.4 }),
+  block("#2f3440", [-5, -3.6], [-1, 3.4], [4.6, 10]),
+  block("#2f3440", [3.6, 5], [-1, 3.4], [4.6, 10]),
+  block("#262b36", [-3, 3], [-2.4, 2.4], [12, 18], { side: 0.8, back: 1 }),
+  block("#6e4c38", [-1.9, 1.9], [2.3, 2.7], [12.6, 16.4]),
+  glow("#f4efe4", [-1.3, -0.5], [2.6, 2.9], [14.6, 15.4]),
+  glow("#f4efe4", [0.5, 1.3], [2.6, 2.9], [14.6, 15.4]),
+];
 /** In the bay: how fast, and how quickly he turns. */
 const SWIM = { pace: 32, turn: 1.5 };
 const ROOF_CELL = 18;
 /** What calm mode does to the car's top speed and pickup. */
 const CALM = { top: 0.42, push: 0.5 };
-const GUY_SCALE = 0.55;
+/** Small enough that the streets feel big. It was 0.55 before. */
+const GUY_SCALE = 0.41;
 /** Pull of the ground on a car in the air, and along a slope. */
 const FALL = 170;
 const DOWNHILL = 95;
@@ -54,7 +67,29 @@ const DOWNHILL = 95;
 const REACH = 27;
 
 /** What the X key does right now. */
-export type Hop = "out" | "in" | "talk" | "swim" | "back" | "skip" | "enter" | "ride" | "off";
+/** Something on the map. `at` is where, in pixels of the small map. */
+export type MapSpot = { id: string; name: string; note: string; kind: "place" | "cable" | "car" | "exit"; seen: boolean; at: [number, number] };
+/** The way to whatever he is following: how far, and how far to turn. */
+export type Trail = { name: string; feet: number; turn: number };
+const CABLE_NAMES: Record<string, string> = { cableRed: "Red cable car", cableBlue: "Blue cable car", cableGreen: "Green cable car", cableGold: "Gold cable car" };
+const NOTES: Record<string, string> = {
+  "Alcatraz Island": "Swim there, then go inside the prison",
+  "Alcatraz view": "Get out here and jump in to swim to Alcatraz",
+  "Crissy Field": "The beach next to the bridge",
+  "Golden Gate Bridge": "Only Malcolm Todd plays up here",
+  "Bay Bridge": "The way out to the highway and New York",
+  "Lombard Street": "The crooked one. Take it slow",
+  "Golden Gate Park": "Drive right through the trees",
+  "Knicks meet Mamdani": "Get out and talk to the mayor",
+  "Wall Street": "Go inside. Someone has a shortcut to San Francisco",
+  "Ferry Building": "Go inside and meet the people selling bread, oysters and flowers",
+  "Rincon Park": "Right on the water, under the Bay Bridge",
+  "McLaren Park": "Trees at the far south end",
+  "Brooklyn Bridge": "Cross it to start the road trip to San Francisco",
+  "Bernal Heights": "A grassy hill at the south end",
+  "Central Park": "A drive around the trees",
+};
+export type Hop = "out" | "in" | "talk" | "swim" | "back" | "skip" | "enter" | "ride" | "off" | "stranger" | "wall" | "ferry";
 
 type Giant = { x: number; y: number; from: { x: number; y: number }; to: { x: number; y: number }; air: number | null; rest: number; hurt: number };
 type Flyer = { x: number; y: number; z: number; vx: number; vy: number };
@@ -94,7 +129,22 @@ export class DriveScene {
   private glance = 0;
   /** Jumping, on foot. */
   private leap = { up: 0, speed: 0 };
-  onEnter: () => void = () => {};
+  /** Someone hiding by the prison, once the guards have thrown him out. */
+  private stranger: { x: number; y: number } | null = null;
+  private listening = false;
+  onStranger: (talking: boolean) => void = () => {};
+  private following: string | null = null;
+  private trailBeat = 0;
+  onTrail: (trail: Trail | null) => void = () => {};
+  /** Where the small map is drawn, as shares of the screen. */
+  onMapBox: (box: { left: number; top: number; width: number; height: number }) => void = () => {};
+  private mapBox = "";
+  onEnter: (where: "jail" | "wall" | "ferry") => void = () => {};
+  private readonly toldDoors = new Set<string>();
+  /** A red cable car that has had enough: seconds since it took off, and since it tipped over. */
+  private wild: { car: Traffic; time: number; flip: number | null; pace: number; way: number } | null = null;
+  /** Flying off a cable car. */
+  private thrown: { vx: number; vy: number; left: number } | null = null;
   onNote: (note: string) => void = () => {};
   private forward = 0;
   private slide = 0;
@@ -321,6 +371,8 @@ export class DriveScene {
     if (this.lap) this.dive(ms);
     else if (this.wet) this.swim(dt);
     else if (this.riding) this.hangOn(dt);
+    else if (this.thrown) this.flyOff(dt);
+    else if (this.listening) [this.vx, this.vy] = [0, 0];
     else if (this.parked) this.walk(dt);
     else this.drive(dt);
     if (this.leap.up || this.leap.speed) {
@@ -330,6 +382,8 @@ export class DriveScene {
     }
     this.bounce(dt);
     if (this.lap || this.wet) [this.z, this.height, this.tilt] = [-WATER_DROP, -WATER_DROP, 0];
+    this.trail();
+    this.runWild(dt);
     this.moveTraffic(dt);
     this.moveWalkers(dt);
     this.moveHeroes(ms);
@@ -389,8 +443,9 @@ export class DriveScene {
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     this.strokes += dt * 1000 * (0.45 + 0.55 * Math.min(1, Math.hypot(this.vx, this.vy) / SWIM.pace));
+    [this.x, this.y] = clearOfBoats(this.time, this.x, this.y);
     // The current turns him around before he gets lost.
-    const [x, y] = [Math.max(1380, Math.min(2560, this.x)), Math.max(330, this.y)];
+    const [x, y] = [Math.max(swim.shore.x - 100, Math.min(swim.x + 390, this.x)), Math.max(330, this.y)];
     if (x !== this.x || y !== this.y) this.onNote("The current is too strong out there");
     [this.x, this.y] = [x, y];
     const { shore } = swim;
@@ -404,7 +459,7 @@ export class DriveScene {
 
   /** Space, on foot. */
   jump() {
-    if (!this.parked || this.lap || this.wet || this.riding || this.talking || this.leap.up) return;
+    if (!this.parked || this.listening || this.lap || this.wet || this.riding || this.talking || this.leap.up) return;
     this.leap = { up: 0.01, speed: 66 };
   }
 
@@ -415,14 +470,14 @@ export class DriveScene {
     this.glance += (Number(keys.has("right")) - Number(keys.has("left"))) * 2 * dt;
     if (keys.has("gas")) this.glance *= Math.exp(-dt * 4);
     this.angle = angle + this.glance;
-    [this.x, this.y] = [x + Math.cos(angle) * 9, y + Math.sin(angle) * 9];
+    [this.x, this.y] = [x + Math.cos(angle) * 9.4 - Math.sin(angle) * 2, y + Math.sin(angle) * 9.4 + Math.cos(angle) * 2];
     [this.vx, this.vy] = [0, 0];
   }
 
   /** A cable car close enough to jump on. */
   private cableCar() {
     return this.world.traffic.find(({ id, x, y, angle, half }) => {
-      if (id !== "cable") return false;
+      if (!isCable(id)) return false;
       const [dx, dy] = [this.x - x, this.y - y];
       return Math.abs(dx * Math.cos(angle) + dy * Math.sin(angle)) < 32 && Math.abs(dx * Math.sin(angle) - dy * Math.cos(angle)) < half + 12;
     });
@@ -435,13 +490,117 @@ export class DriveScene {
     this.onNote(note);
   }
 
+  /** He said what he had to say. Look away for a second and he is gone. */
+  strangerGone() {
+    if (!this.listening) return;
+    this.listening = false;
+    this.stranger = null;
+    this.onStranger(false);
+    this.onNote("Never come back here again... wait, where did he go?");
+  }
+
+  /** Back out of a building, looking at the road. */
+  stepOut() {
+    const { door } = this.world;
+    this.keys.clear();
+    if (door) this.angle = this.yaw = door.angle + Math.PI;
+    [this.vx, this.vy] = [0, 0];
+    this.onNote(door?.to === "ferry" ? "Back on the Embarcadero" : "Back on Wall Street");
+  }
+
+  /** Him and his car, at the start of the Golden Gate Bridge. */
+  teleport() {
+    this.keys.clear();
+    [this.parked, this.riding, this.vx, this.vy] = [null, null, 0, 0];
+    this.goTo(null);
+    this.arrive("sf", getPlace("sf").drop!);
+    this.onFoot(false);
+    // The radio works the same as if he had driven here.
+    this.heard = getPlace("road");
+    this.onPlace("road");
+    this.onNote("Whoa. That's the Golden Gate Bridge!");
+  }
+
+  /** Red cable cars: a normal ride, then a very fast one, then a crash. */
+  private runWild(s: number) {
+    if (this.riding?.id === "cableRed" && !this.wild) this.wild = { car: this.riding, time: 0, flip: null, pace: 0, way: 1 };
+    const { wild } = this;
+    if (!wild) return;
+    const { car } = wild;
+    if (wild.flip === null) {
+      if (this.riding !== car) {
+        // He got off in time.
+        car.speed = Math.min(car.speed, car.cruise);
+        this.wild = null;
+        return;
+      }
+      const left = car.heading > 0 ? car.to - car.at : car.at - car.from;
+      // It needs a good run up, so it waits for a long stretch.
+      if (wild.time < 2 && left < 620) return;
+      const before = wild.time;
+      wild.time += s;
+      if (wild.time < 2) return;
+      if (before < 2) this.onNote("Uh... why is this one speeding up?");
+      if (before < 4 && wild.time >= 4) this.onNote("IT WON'T STOP! HOLD ON!");
+      const top = this.still ? 110 : 300;
+      wild.pace = car.cruise + (top - car.cruise) * Math.min(1, (wild.time - 2) / 3.4) ** 1.6;
+      if (!this.still) this.shake = Math.max(this.shake, 60 + wild.pace * 0.7);
+      if (wild.time < 7.5 && left > 260) return;
+      // Over it goes, and he goes the other way.
+      wild.flip = 0;
+      this.riding = null;
+      const [sin, cos] = [Math.sin(car.angle), Math.cos(car.angle)];
+      const push = this.still ? 40 : 120;
+      [this.x, this.y] = [car.x + cos * 15, car.y + sin * 15];
+      this.thrown = { vx: sin * push, vy: -cos * push, left: 1.2 };
+      this.leap = { up: 8, speed: this.still ? 40 : 105 };
+      this.angle = car.angle;
+      return;
+    }
+    const before = wild.flip;
+    wild.flip += s;
+    wild.pace *= Math.exp(-s * 2.6);
+    if (wild.flip > 1.6) wild.pace = 0;
+    if (before < 0.1 && wild.flip >= 0.1 && !this.still) this.shake = 700;
+    if (before < 1.5 && wild.flip >= 1.5) this.onNote("You got thrown off! You're fine. The cable car is not");
+    // Somebody puts it back on its wheels once nobody is standing next to it.
+    if (wild.flip > 12) {
+      car.speed = 0;
+      this.wild = null;
+    }
+  }
+
+  /** How far over the runaway is leaning, and how high it is off the road. */
+  private tumbling(car: Traffic) {
+    const { wild } = this;
+    if (!wild || wild.car !== car) return null;
+    if (wild.flip === null) return { tumble: this.still || wild.time < 2 ? 0 : Math.sin(this.time / 95) * Math.min(0.17, wild.pace / 1500), up: 0 };
+    const t = Math.min(1, wild.flip / (this.still ? 2.4 : 1.35));
+    const back = Math.max(0, Math.min(1, (wild.flip - 10.8) / 1.1));
+    // One and a half times around, landing on its roof. A gentle tip onto its side with reduced motion.
+    const over = this.still ? Math.PI / 2 : Math.PI * 3;
+    const rest = this.still ? Math.PI / 2 : Math.PI;
+    return { tumble: -(t < 1 ? over * (1 - (1 - t) ** 2) : rest * (1 - back)), up: this.still ? 0 : Math.sin(t * Math.PI) * 34 };
+  }
+
+  private flyOff(s: number) {
+    const thrown = this.thrown!;
+    this.x += thrown.vx * s;
+    this.y += thrown.vy * s;
+    const ease = Math.exp(-s * 1.6);
+    [thrown.vx, thrown.vy] = [thrown.vx * ease, thrown.vy * ease];
+    [this.vx, this.vy] = [0, 0];
+    if ((thrown.left -= s) <= 0) this.thrown = null;
+  }
+
   /** Out of the prison's front door again. */
-  comeOut(note: string) {
+  comeOut(note: string, thrown: boolean) {
     const { door } = this.world.swim!;
     this.keys.clear();
     [this.x, this.y, this.angle, this.yaw] = [door.x, door.y + 4, Math.PI, Math.PI];
     [this.vx, this.vy] = [0, 0];
     this.touchDown();
+    this.stranger = thrown ? { x: door.x - 72, y: door.y + 18 } : null;
     this.onNote(note);
   }
 
@@ -459,7 +618,7 @@ export class DriveScene {
       const y = this.y + Math.cos(this.yaw) * gap;
       return this.world.buildings.every((b) => x < b.x - 3 || x > b.x + b.w + 3 || y < b.y - 3 || y > b.y + b.h + 3);
     };
-    const most = this.parked ? ON_FOOT.back : CAMERA.back;
+    const most = this.parked ? ON_FOOT.back + (this.riding && this.wild ? Math.min(26, this.wild.pace / 9) : 0) : CAMERA.back;
     while (room < most && clear(room + 2)) room += 2;
     this.lift += ((this.parked ? ON_FOOT.up : CAMERA.up) - this.lift) * (1 - Math.exp(-dt * 4));
     this.back += (room - this.back) * (1 - Math.exp(-dt * (room < this.back ? 14 : 3)));
@@ -479,7 +638,7 @@ export class DriveScene {
       const { shore, landing } = swim;
       // Off the railing, or off the rocks.
       const start = can === "swim" ? { x: here.x, y: shore.y - 12 } : { ...landing, y: landing.y + 14 };
-      const goal = can === "swim" ? { x: swim.x, y: landing.y } : { x: 1980, y: shore.y };
+      const goal = can === "swim" ? { x: swim.x, y: landing.y } : { x: swim.x - 350, y: shore.y };
       const far = Math.hypot(goal.x - start.x, goal.y - start.y);
       this.lap = { from: start, to: { x: start.x + ((goal.x - start.x) * 95) / far, y: start.y + ((goal.y - start.y) * 95) / far }, time: 0 };
       [this.vx, this.vy] = [0, 0];
@@ -500,9 +659,22 @@ export class DriveScene {
       [this.x, this.y] = [x + Math.cos(angle) * 21, y + Math.sin(angle) * 21];
       return;
     }
+    if (can === "stranger") {
+      this.keys.clear();
+      this.listening = true;
+      this.onStranger(true);
+      return;
+    }
     if (can === "enter") {
       this.keys.clear();
-      this.onEnter();
+      this.onEnter("jail");
+      return;
+    }
+    if (can === "wall" || can === "ferry") {
+      this.keys.clear();
+      // Ready before anyone says yes to the teleporter.
+      getPlace("sf");
+      this.onEnter(can);
       return;
     }
     if (can === "talk") {
@@ -535,27 +707,41 @@ export class DriveScene {
     const { park, meetup } = this.world;
     let can: Hop | null = null;
     const { swim, concert } = this.world;
-    if (this.lap) can = this.lap.time > 500 ? "skip" : null;
+    if (this.thrown) can = null;
+    else if (this.lap) can = this.lap.time > 500 ? "skip" : null;
     else if (this.wet) can = null;
     else if (this.riding) can = "off";
+    else if (this.listening) can = null;
     else if (this.parked) {
       if (swim) {
         const toRock = Math.atan2(swim.x - this.x, this.y - swim.y) - this.angle;
         if (within(swim.shore, this.x, this.y) && Math.abs(Math.atan2(Math.sin(toRock), Math.cos(toRock))) < 0.75) can = "swim";
         if (Math.hypot(swim.landing.x - this.x, swim.landing.y - this.y) < 26) can = "back";
         if (Math.hypot(swim.door.x - this.x, swim.door.y - this.y) < 26 && Math.cos(this.angle) > 0.3) can = "enter";
+        const { stranger } = this;
+        if (stranger) can = Math.hypot(stranger.x - this.x, stranger.y - this.y) < 44 ? "stranger" : can === "enter" ? null : can;
       }
+      const { door } = this.world;
+      const atDoor = door && Math.hypot(door.x - this.x, door.y - this.y) < 26 && Math.cos(this.angle - door.angle) > 0.2;
+      if (atDoor) can = door.to;
       const toCar = Math.atan2(this.parked.x - this.x, this.y - this.parked.y) - this.angle;
       // Next to the car and the water, it goes by which one he is looking at.
       const facingCar = Math.abs(Math.atan2(Math.sin(toCar), Math.cos(toCar))) < 1;
-      if (Math.hypot(this.parked.x - this.x, this.parked.y - this.y) < REACH && (can !== "swim" || facingCar)) can = "in";
+      if (Math.hypot(this.parked.x - this.x, this.parked.y - this.y) < REACH && ((can !== "swim" && can !== "wall" && can !== "ferry") || facingCar)) can = "in";
       const mayor = this.mayor();
       if (mayor && Math.hypot(mayor.x - this.x, mayor.y - this.y) < 30) can = "talk";
       if (!can && this.cableCar()) can = "ride";
     } else if (!this.trip && !this.air && !this.flat) can = "out";
     this.hop = can;
     // X always gets him out. The button only shows up when he stops, or somewhere worth getting out.
+    const { door } = this.world;
+    const outside = door && Math.hypot(door.x - this.x, door.y - this.y) < 110;
+    if (outside && !this.toldDoors.has(door.to)) {
+      this.toldDoors.add(door.to);
+      this.onNote(door.note);
+    }
     const worth =
+      outside ||
       (park && within({ x: park.x - 80, y: park.y - 80, w: park.w + 160, h: park.h + 160 }, this.x, this.y)) ||
       (this.concert && concert && Math.hypot(concert.x - this.x, concert.y - this.y) < 170) ||
       Math.hypot(this.vx, this.vy) < 14;
@@ -737,21 +923,28 @@ export class DriveScene {
     const green = (across: boolean) => (across ? phase >= LIGHT_MS && phase < LIGHT_MS * 2 - LIGHT_GAP : phase < LIGHT_MS - LIGHT_GAP);
     for (const car of traffic) {
       const { across, heading, half } = car;
+      const rogue = this.wild?.car === car && (this.wild.time >= 2 || this.wild.flip !== null) ? this.wild : null;
       let clear = true;
       if (grid && !green(across)) {
         // Wait at a red light, just before the crosswalk.
         const corners = across ? grid.avenues : grid.streets;
         const pitch = corners[1] - corners[0];
         const nose = (car.at + heading * half - corners[0]) * heading;
-        const next = heading > 0 ? Math.ceil(nose / pitch) * pitch : Math.ceil((nose + ROAD) / pitch) * pitch - ROAD;
+        const road = grid.road ?? ROAD;
+        const next = heading > 0 ? Math.ceil(nose / pitch) * pitch : Math.ceil((nose + road) / pitch) * pitch - road;
         // No lights on the bridge.
-        const inTown = next >= corners[0] && next <= corners[corners.length - 1] + ROAD;
+        const inTown = next >= corners[0] && next <= corners[corners.length - 1] + road;
         if (inTown && next - nose > 6 && next - nose < 24) clear = false;
       }
       // Keep a gap to the car in front, and to you.
       for (const other of traffic) {
         if (other === car || other.across !== across || other.line !== car.line || other.heading !== heading) continue;
         const gap = (other.at - car.at) * heading;
+        // A runaway shoves whatever is in front of it down the street.
+        if (rogue && rogue.pace > 60 && gap > 0 && gap < half + other.half + 4) {
+          other.at = Math.max(other.from, Math.min(other.to, car.at + heading * (half + other.half + 4)));
+          other.speed = rogue.pace;
+        }
         if (gap > 0 && gap < half + other.half + 14) clear = false;
       }
       const [sin, cos] = [Math.sin(car.angle), Math.cos(car.angle)];
@@ -766,8 +959,9 @@ export class DriveScene {
       const closing = car.speed > this.vx * sin - this.vy * cos - 4;
       if (Math.abs(dx * cos + dy * sin) < 14 && ahead > 0 && ahead < half + 95 && closing && car !== this.riding) clear = false;
       // The driver waits for anyone who walks up.
-      if (car.id === "cable" && this.parked && !this.riding && Math.hypot(dx, dy) < 40) clear = false;
+      if (isCable(car.id) && this.parked && !this.riding && Math.hypot(dx, dy) < 40) clear = false;
       car.speed += ((clear ? car.cruise : 0) - car.speed) * Math.min(1, dt * (clear ? 1.5 : 7));
+      if (rogue) car.speed = rogue.pace;
       car.at += heading * car.speed * dt;
       if (car.at < car.from || car.at > car.to) {
         const start = car.at < car.from;
@@ -778,7 +972,8 @@ export class DriveScene {
       place(car);
       if (car === this.riding) continue;
       if (Math.abs(car.x - this.x) > 60 || Math.abs(car.y - this.y) > 60) continue;
-      const body = across ? { x: car.x - half, y: car.y - 6, w: half * 2, h: 12 } : { x: car.x - 6, y: car.y - half, w: 12, h: half * 2 };
+      const side = isCable(car.id) ? 8 : 6;
+      const body = across ? { x: car.x - half, y: car.y - side, w: half * 2, h: side * 2 } : { x: car.x - side, y: car.y - half, w: side * 2, h: half * 2 };
       for (const end of [-7, 7]) this.pushOut(body, end);
     }
   }
@@ -951,7 +1146,8 @@ export class DriveScene {
     const film = lap && filmSwim(lap, this.lapLength, this.still, ON_FOOT);
     const camX = film ? film.x : this.x - Math.sin(this.yaw) * this.back;
     const camY = film ? film.y : this.y + Math.cos(this.yaw) * this.back;
-    const focal = Math.max(viewW * 0.68, viewH * 0.5);
+    // A wide view: more street on both sides.
+    const focal = Math.max(viewW * 0.58, viewH * 0.46);
     renderer.begin(viewW, viewH, {
       x: camX,
       y: camY,
@@ -985,7 +1181,24 @@ export class DriveScene {
     const car = this.parked ?? this;
     drawCar3d(renderer, this.car, car.x, car.y, car.angle, this.roll, Math.min(1, this.flat / POP_MS), this.parked ? this.stance(car.x, car.y, car.angle) : { z: Math.max(this.z, this.air ? 0 : this.stance(this.x, this.y, this.angle).z), pitch: this.pitch, bank: this.air ? 0 : this.stance(this.x, this.y, this.angle).bank });
     const nearby = world.traffic.filter((car) => Math.hypot(car.x - this.x, car.y - this.y) < 750);
-    for (const { id, x, y, angle, half } of nearby) drawCar3d(renderer, id, x, y, angle, 0, 0, this.stance(x, y, angle, half));
+    for (const car of nearby) {
+      const { id, x, y, angle, half } = car;
+      const stance = this.stance(x, y, angle, half);
+      const over = this.tumbling(car);
+      drawCar3d(renderer, id, x, y, angle, 0, 0, over ? { ...stance, z: stance.z + over.up, tumble: over.tumble } : stance);
+      // Smoke, once it is lying there.
+      if (over && this.wild!.flip !== null && this.wild!.flip > 0.9 && this.wild!.flip < 10.5) {
+        for (let i = 0; i < 9; i += 1) {
+          const age = this.still ? i / 9 : (this.time / 2600 + i / 9) % 1;
+          renderer.speck(x + Math.sin(i * 2.4 + age * 3) * (5 + age * 9), y + Math.cos(i * 1.9) * 9, stance.z + 20 + age * 42, 2 + age * 3.4, i % 3 ? 0xff8d8a90 : 0xffb9b6bc, 6);
+        }
+      }
+    }
+    if (this.stranger) {
+      const { x, y } = this.stranger;
+      drawBlocks(renderer, HOODED, { x, y, z: world.rise?.(x, y) ?? 0, angle: Math.atan2(this.x - x, y - this.y), pitch: 0, roll: this.still ? 0 : Math.sin(this.time / 700) * 0.02, scale: 0.66 });
+    }
+    if (world.swim) drawBay(renderer, this.time, this, this.still);
     for (const wall of world.walls) renderer.wall(wall);
     // Headlights go off when he gets out.
     const beam = this.parked ? { x: -9999, y: -9999, angle: 0 } : { x: car.x, y: car.y, angle: car.angle };
@@ -999,7 +1212,7 @@ export class DriveScene {
     for (const { points, color } of world.cables) if (Math.min(Math.hypot(points[0][0] - camX, points[0][1] - camY), Math.hypot(points[points.length - 1][0] - camX, points[points.length - 1][1] - camY)) < 1500) for (const [x, y, z] of points) renderer.speck(x, y, z, 0.7, color, 2);
     for (const walker of this.world.walkers) {
       const step = Math.floor(this.time / (walker.scared ? 90 : 260)) % 2;
-      renderer.sprite(walker.frames[step], walker.x, walker.y, this.rise(walker.x, walker.y) + (walker.scared && step ? 3 : 0), 0.9, nearest);
+      renderer.sprite(walker.frames[step], walker.x, walker.y, this.rise(walker.x, walker.y) + (walker.scared && step ? 3 : 0), 0.67, nearest);
     }
 
     if (world.meetup && Math.hypot(world.meetup.x - this.x, world.meetup.y - this.y) < 700) {
@@ -1018,7 +1231,7 @@ export class DriveScene {
     else if (this.parked) {
       this.guy ??= ([0, 1, 2] as const).map((step) => toTex(walkingAway(step)));
       const moving = Math.hypot(this.vx, this.vy) > 6;
-      renderer.sprite(this.guy[moving ? 1 + (Math.floor(this.time / (this.calm ? 210 : 115)) % 2) : 0], this.x, this.y, this.z + this.leap.up + (this.riding ? 5 : 0), GUY_SCALE, 8);
+      renderer.sprite(this.guy[moving ? 1 + (Math.floor(this.time / (this.calm ? 210 : 115)) % 2) : 0], this.x, this.y, this.z + this.leap.up + (this.riding ? 4 : 0), GUY_SCALE, 8);
     }
 
     if (world.concert && this.concert && Math.hypot(world.concert.x - this.x, world.concert.y - this.y) < 900) {
@@ -1094,8 +1307,8 @@ export class DriveScene {
     const spot = (x: number, y: number, size: number) =>
       this.renderer.face(([[-size, -size], [size, -size], [size, size], [-size, size]] as const).map(([dx, dy]) => [x + dx, y + dy, rise(x + dx, y + dy)]), [0, 0, 0], 1, true);
     const car = this.parked ?? this;
-    drawShadow3d(this.renderer, car.x, car.y, car.angle, 15, rise);
-    if (this.parked && !this.lap && !this.wet) spot(this.x, this.y, 4);
+    drawShadow3d(this.renderer, car.x, car.y, car.angle, 12, rise);
+    if (this.parked && !this.lap && !this.wet) spot(this.x, this.y, 3);
     for (const { x, y, angle, half } of nearby) drawShadow3d(this.renderer, x, y, angle, half + 1, rise);
     // Mid-leap, the shadow waits where it will land: time to steer away.
     if (this.giant) spot(this.giant.air === null ? this.giant.x : this.giant.to.x, this.giant.air === null ? this.giant.y : this.giant.to.y, 13);
@@ -1112,6 +1325,66 @@ export class DriveScene {
       const y = wrap(i * 61.7 - camY, 240) - 120 + camY;
       this.renderer.speck(x, y, wrap(i * 37.1 - time * 0.022, 90), 0.5, 0xffffffff, 3);
     }
+  }
+
+  /** Everything worth finding here, and the cable cars wherever they are right now. */
+  mapSpots(): MapSpot[] {
+    const { landmarks, exits, grid, onMap, traffic } = this.world;
+    const spots: MapSpot[] = landmarks.map(({ name, x, y }) => ({ id: name, name, note: NOTES[name] ?? "", kind: "place", seen: this.found.has(name), at: onMap(x, y) }));
+    const names = new Map<string, number>();
+    for (const [i, { id, x, y }] of traffic.entries()) {
+      if (!isCable(id)) continue;
+      const count = (names.get(id) ?? 0) + 1;
+      names.set(id, count);
+      spots.push({ id: `cable ${i}`, name: `${CABLE_NAMES[id]}${count > 1 ? ` ${count}` : ""}`, note: "Moving right now. Walk up and press X to ride", kind: "cable", seen: false, at: onMap(x, y) });
+    }
+    if (grid) for (const { zone, to } of exits) spots.push({ id: `exit ${to}`, name: "Highway", note: "The road trip starts here", kind: "exit", seen: false, at: onMap(zone.x + zone.w / 2, zone.y + zone.h / 2) });
+    if (this.parked) spots.push({ id: "car", name: "Your car", note: "Right where you left it", kind: "car", seen: false, at: onMap(this.parked.x, this.parked.y) });
+    return spots;
+  }
+
+  get mapArt() {
+    return this.world.mini;
+  }
+
+  get mapYou() {
+    return { at: this.world.onMap(this.x, this.y), angle: this.angle + this.world.mapTurn };
+  }
+
+  /** Follow something on the map, or nothing. */
+  goTo(id: string | null) {
+    this.following = id;
+    if (!id) this.onTrail(null);
+  }
+
+  private target() {
+    const { following, parked } = this;
+    const { landmarks, exits, traffic } = this.world;
+    if (!following) return null;
+    if (following === "car") return parked && { x: parked.x, y: parked.y, name: "Your car" };
+    if (following.startsWith("cable ")) {
+      const car = traffic[Number(following.slice(6))];
+      return car && isCable(car.id) ? { x: car.x, y: car.y, name: CABLE_NAMES[car.id] } : null;
+    }
+    const exit = exits.find(({ to }) => `exit ${to}` === following);
+    if (exit) return { x: exit.zone.x + exit.zone.w / 2, y: exit.zone.y + exit.zone.h / 2, name: "Highway" };
+    return landmarks.find(({ name }) => name === following) ?? null;
+  }
+
+  private trail() {
+    if (!this.following) return;
+    const target = this.target();
+    const gap = target ? Math.hypot(target.x - this.x, target.y - this.y) : 0;
+    if (!target || this.riding || gap < (this.following.startsWith("cable ") ? 34 : 60)) {
+      if (target && !this.riding) this.onNote(this.following.startsWith("cable ") ? (this.parked ? "You caught it! Press X to hop on" : "You caught it! Press X to get out, then hop on") : `You found it: ${target.name}`);
+      this.goTo(null);
+      return;
+    }
+    const now = Math.floor(this.time / 150);
+    if (now === this.trailBeat) return;
+    this.trailBeat = now;
+    const turn = Math.atan2(target.x - this.x, this.y - target.y) - this.yaw;
+    this.onTrail({ name: target.name, feet: Math.round((gap * 2) / 10) * 10, turn: Math.atan2(Math.sin(turn), Math.cos(turn)) });
   }
 
   /** You on the map: a long, thin arrow with a pale tip, so it is clear which end is the front. */
@@ -1140,6 +1413,23 @@ export class DriveScene {
     rect(ctx, "#3a180a", x - 2, mapTop - 2, mini.width + 4, mini.height + 4);
     ctx.drawImage(mini, x, mapTop);
     for (const { name, x: lx, y: ly } of landmarks) dot(this.found.has(name) ? "#58d07a" : "#ffd34d", lx, ly, 1);
+    const sign = [viewW, x, mapTop, mini.width, mini.height].join();
+    if (sign !== this.mapBox) {
+      this.mapBox = sign;
+      const tall = this.frame.height;
+      this.onMapBox({ left: (x - 2) / viewW, top: (mapTop - 2) / tall, width: (mini.width + 4) / viewW, height: (mini.height + 4) / tall });
+    }
+    for (const car of this.world.traffic) {
+      if (!isCable(car.id)) continue;
+      dot({ cableRed: "#e8372c", cableBlue: "#2f7fe0", cableGreen: "#1fa35a", cableGold: "#f09a10" }[car.id as CableId], car.x, car.y, 3);
+    }
+    const target = this.target();
+    if (target) {
+      const [tx, ty] = onMap(target.x, target.y);
+      const wide = this.still || Math.floor(this.time / 500) % 2 ? 7 : 9;
+      const [left, top] = [x + Math.round(tx) - (wide >> 1), mapTop + Math.round(ty) - (wide >> 1)];
+      for (const [dx, dy, dw, dh] of [[0, 0, wide, 1], [0, wide - 1, wide, 1], [0, 0, 1, wide], [wide - 1, 0, 1, wide]]) rect(ctx, "#ffffff", left + dx, top + dy, dw, dh);
+    }
     // The way out of town.
     if (this.world.grid) for (const { zone } of exits) dot("#6fe3ff", zone.x + zone.w, zone.y + zone.h / 2, 2);
     const [mx, my] = onMap(this.x, this.y);

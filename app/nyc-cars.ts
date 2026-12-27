@@ -17,7 +17,12 @@ const wheels = (outer: number, front: number, back: number, size: number) =>
     ...pair((x) => block("#a9b0bb", x, [y - size / 4, y + size / 4], [size / 4, (size * 3) / 4]), outer - 2, outer + 0.15),
   ]);
 
-export type TrafficId = "cab" | "black" | "white" | "gray" | "blue" | "bus" | "cable" | "semi";
+export type TrafficId = "cab" | "black" | "white" | "gray" | "blue" | "bus" | "semi" | CableId;
+export const CABLE_CARS = ["cableRed", "cableBlue", "cableGreen", "cableGold"] as const;
+export type CableId = (typeof CABLE_CARS)[number];
+export const isCable = (id: string) => id.startsWith("cable");
+/** Regular cars are small enough to leave room on the street, and a cable car towers over them. */
+export const sizeOf = (id: string) => (isCable(id) ? 1.25 : id === "bus" ? 0.95 : id === "semi" ? 0.9 : 0.78);
 const sedan = (color: string): Block[] => [
   ...wheels(6.6, 8, -8, 4.6),
   block(color, [-6.2, 6.2], [-13, 13], [1.8, 6.8], { front: 0.8, back: 0.4 }),
@@ -27,6 +32,47 @@ const sedan = (color: string): Block[] => [
   ...pair((x) => glow("#fff6d8", x, [12.8, 13.2], [4, 5.4]), 4, 6),
   block("#f4efe4", [-1.8, 1.8], [-13.3, -12.9], [3, 4.2]),
 ];
+
+/** A San Francisco cable car: a cabin with windows at the back, open benches and brass poles at the front. */
+function cableCar(paint: string, light: string): Block[] {
+  const [cream, brass, wood, dark, warm] = ["#f0e6cc", "#d9a441", "#8a5a34", "#1b1a20", "#ffdf96"];
+  return [
+    block(dark, [-5, 5], [-16, 16], [0.6, 2.4]),
+    block(paint, [-6.4, 6.4], [-18, 18], [2.4, 3.8]),
+    // Boards to stand on, down both sides.
+    ...pair((x) => block(wood, x, [-8, 15.6], [2.5, 3.2]), 6.4, 8.6),
+    // The cabin.
+    block(paint, [-6.2, 6.2], [-17, 3.6], [3.8, 7.6]),
+    ...pair((x) => block(cream, x, [-15.6, 2.4], [4.5, 6.8]), 6.2, 6.3),
+    block(cream, [-5, 5], [-17.12, -17], [4.5, 6.8]),
+    block(brass, [-6.35, 6.35], [-17.2, 3.8], [7.6, 8.1]),
+    glow(warm, [-5.7, 5.7], [-16.6, 3.2], [8.1, 12.5]),
+    ...[-17, -12.8, -8.7, -4.6, -0.5, 2.8].flatMap((y) => pair((x) => block(paint, x, [y, y + 0.8], [8.1, 12.5]), 5.6, 6.2)),
+    ...[-6.2, -2.4, 1.5, 5.3].map((x) => block(paint, [x, x + 0.9], [-17.05, -16.5], [8.1, 12.5])),
+    block(paint, [-6.3, 6.3], [-17.1, 3.7], [12.5, 13.5]),
+    block(cream, [-4, 4], [-17.3, -17.1], [12.4, 13.5]),
+    // Benches facing out, and people on them.
+    ...pair((x) => block(wood, x, [5.2, 14.8], [3.8, 6]), 1.2, 4.8),
+    block(wood, [-0.9, 0.9], [5.2, 14.8], [3.8, 9.4]),
+    ...([[3, 7, "#3b6ea5"], [3.1, 12, "#d8d2c6"], [-3, 9.6, "#c8683c"]] as const).flatMap(([x, y, coat]) => [
+      block(coat, [x - 1.2, x + 1.2], [y - 1.1, y + 1.1], [6, 9.2]),
+      block("#c08a64", [x - 0.8, x + 0.8], [y - 0.8, y + 0.8], [9.2, 11]),
+      block("#2a1c17", [x - 0.9, x + 0.9], [y - 0.9, y + 0.9], [10.7, 11.5]),
+    ]),
+    ...[5, 9.8, 14.6, 17].flatMap((y) => pair((x) => block(brass, x, [y, y + 0.5], [3.8, 13.5]), 5.7, 6.2)),
+    block(paint, [-5.8, 5.8], [16.6, 17.6], [3.8, 7.6]),
+    block(brass, [-5.9, 5.9], [16.5, 17.7], [7.6, 8.1]),
+    glow("#fff6d8", [-1.3, 1.3], [17.6, 18.2], [4.8, 6.9]),
+    // Two roofs, with a row of little windows between them.
+    block(cream, [-7, 7], [-18.8, 18.8], [13.5, 14.3]),
+    block(light, [-3.8, 3.8], [-15.4, 15.4], [14.3, 14.9]),
+    glow(warm, [-3.4, 3.4], [-15, 15], [14.9, 15.8]),
+    ...[-15.2, -9, -3, 3, 9, 14.4].flatMap((y) => pair((x) => block(paint, x, [y, y + 0.8], [14.9, 15.8]), 3.1, 3.6)),
+    block(cream, [-4.2, 4.2], [-16, 16], [15.8, 16.5]),
+    block(brass, [-0.8, 0.8], [13.4, 15], [16.5, 18]),
+    ...pair((x) => glow("#ff3b30", x, [-18.3, -17.9], [2.7, 3.7]), 4.8, 6),
+  ];
+}
 
 const MODELS: Record<CarId | TrafficId, Block[]> = {
   porsche: [
@@ -79,19 +125,10 @@ const MODELS: Record<CarId | TrafficId, Block[]> = {
   white: sedan("#dfe3e8"),
   gray: sedan("#7d8794"),
   blue: sedan("#34568c"),
-  // A San Francisco cable car, open at the front.
-  cable: [
-    block("#17171c", [-5, 5], [-15, 15], [0.6, 2.4]),
-    block("#8e2230", [-6.4, 6.4], [-18, 18], [2.4, 6.4]),
-    block("#d9a441", [-6.5, 6.5], [-18.1, 18.1], [6.4, 7]),
-    block("#2b3a33", [-6, 6], [-17, 4], [7, 13]),
-    ...pair((x) => block("#d9a441", x, [16.6, 17.4], [7, 13]), 5.4, 6.2),
-    ...pair((x) => block("#d9a441", x, [9.6, 10.4], [7, 13]), 5.4, 6.2),
-    block("#e8dcc0", [-6.9, 6.9], [-18.6, 18.6], [13, 14.2]),
-    block("#8e2230", [-3.6, 3.6], [-15, 15], [14.2, 16.4], { side: 0.6 }),
-    ...pair((x) => glow("#ff3b30", x, [-18.3, -17.9], [3.4, 5]), 4.4, 5.8),
-    glow("#fff6d8", [-1.4, 1.4], [17.9, 18.4], [3.6, 5.8]),
-  ],
+  cableRed: cableCar("#8e2230", "#a83340"),
+  cableBlue: cableCar("#1f4b86", "#2f66a8"),
+  cableGreen: cableCar("#1f6242", "#2f8058"),
+  cableGold: cableCar("#c98a1e", "#e0a63a"),
   semi: [
     ...wheels(7.8, 24, -12, 5.4),
     ...wheels(7.8, 14, -19, 5.4),
@@ -127,16 +164,22 @@ export function drawBlocks(renderer: Renderer, blocks: Block[], { x, y, z, angle
 }
 
 /** How a car sits on a hill: how high, and how steep the ground is to the front and to the right. */
-export type Stance = { z: number; pitch: number; bank: number };
+export type Stance = { z: number; pitch: number; bank: number; /** Rolled over sideways, in radians. */ tumble?: number };
 const LEVEL: Stance = { z: 0, pitch: 0, bank: 0 };
 
 /** `squash` goes from 0 to 1, a pancake. */
-export function drawCar3d(renderer: Renderer, id: CarId | TrafficId, x: number, y: number, angle: number, roll = 0, squash = 0, { z, pitch, bank }: Stance = LEVEL) {
+export function drawCar3d(renderer: Renderer, id: CarId | TrafficId, x: number, y: number, angle: number, roll = 0, squash = 0, { z, pitch, bank, tumble = 0 }: Stance = LEVEL) {
   const sin = Math.sin(angle);
   const cos = Math.cos(angle);
   const wide = 1 + squash * 0.35;
   const tall = 1 - squash * 0.72;
-  const at = (px: number, py: number, pz: number): Point => {
+  const size = sizeOf(id);
+  const [ts, tc] = [Math.sin(tumble), Math.cos(tumble)];
+  /** Halfway up, which is what it rolls around. */
+  const core = 11;
+  const at = (rawX: number, rawY: number, rawZ: number): Point => {
+    const [flatX, py, flatZ] = [rawX * size, rawY * size, rawZ * size];
+    const [px, pz] = tumble ? [flatX * tc + (flatZ - core) * ts, core - flatX * ts + (flatZ - core) * tc] : [flatX, flatZ];
     const up = Math.max(0, pz * tall + (pz > 1 ? px * roll : 0));
     // Tipped with the hill, so the roof leans away from the slope.
     const [right, ahead] = [px - up * bank, py - up * pitch];
@@ -166,5 +209,6 @@ export function drawShadow3d(renderer: Renderer, x: number, y: number, angle: nu
     const [wx, wy] = [x + px * cos + py * sin, y + px * sin - py * cos];
     return [wx, wy, rise(wx, wy)];
   };
-  renderer.face([at(-8, half), at(8, half), at(8, -half), at(-8, -half)], [0, 0, 0], 1, true);
+  const wide = Math.min(9.5, half * 0.55);
+  renderer.face([at(-wide, half), at(wide, half), at(wide, -half), at(-wide, -half)], [0, 0, 0], 1, true);
 }

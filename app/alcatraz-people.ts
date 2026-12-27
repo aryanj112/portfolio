@@ -3,15 +3,17 @@ import { writeText } from "./drive-world";
 import type { Tex } from "./nyc-render";
 import type { Panel, Vec } from "./room-render";
 
-/** Something to say, and what comes back. `secret` is what nobody is supposed to hear. */
-export type Line = { ask: string; reply: string; secret?: boolean; then?: Line[] };
-type Look = { skin: string; hair: string; glowing?: boolean; number?: string };
+/** Something to say, and what comes back. `secret` is what nobody is supposed to hear, `beam` switches on a teleporter. */
+export type Line = { ask: string; reply: string; secret?: boolean; beam?: boolean; then?: Line[] };
+type Look = { skin: string; hair: string; glowing?: boolean; number?: string; suit?: string; tie?: string };
 export type Person = {
   id: string; name: string; guard: boolean;
   x: number; y: number; yaw: number;
   /** Walks up and down between here and there. */
   patrol?: [from: number, to: number];
   sits?: boolean;
+  /** Never turns around, whatever you say. */
+  away?: boolean;
   look: Look;
   hello: string;
   asks: Line[];
@@ -24,99 +26,118 @@ const inCell = (side: 1 | -1, cell: number) => ({ x: side * (HALL + 19), y: cell
 
 export const PEOPLE: Person[] = [
   {
-    id: "reyes", name: "Officer Reyes", guard: true, x: 66, y: -122, yaw: -Math.PI / 2, look: { skin: "#b9805a", hair: "#2a1c16" },
-    hello: "Whoa whoa whoa. Where did you come from?",
+    id: "reyes", name: "Officer Reyes", guard: true, x: 0, y: -92, yaw: Math.PI, look: { skin: "#b9805a", hair: "#2a1c16" },
+    hello: "Hey. HEY. How did you get in here? We sank the boats.",
     asks: [
       {
-        ask: "I thought this was abandoned", reply: "Yes, it is. That's what the sign says. But this is a secret operation, so you never saw me.",
+        ask: "I thought this place was abandoned", reply: "It is. Closed in 1963, it's on the sign. This is a secret operation. So you didn't see me, and I didn't see somebody dripping on my floor.",
         then: [
-          { ask: "What kind of operation?", reply: "The secret kind. It's in the name." },
-          { ask: "Can I look around?", reply: "Five minutes. Stay in the hall, and do NOT talk to the prisoners." },
+          { ask: "What kind of secret operation?", reply: "If I tell you, I have to give you a uniform and a cell. Pick a different question." },
+          { ask: "Can I look around?", reply: "Five minutes. Stay on the yellow line. If somebody in a cell says your name, you keep walking." },
         ],
       },
-      { ask: "I swam here", reply: "In that water? In December? ...Okay, I respect that." },
-      { ask: "Who else is here?", reply: "Nobody. It's abandoned. Ignore the guy in cell four." },
+      { ask: "I swam here", reply: "Through that water? The last guy who tried that is still trying." },
+      { ask: "Are you out here alone?", reply: "There are three of us on nights. Some nights I count four." },
     ],
   },
   {
     id: "dunn", name: "Officer Dunn", guard: true, x: 34, y: 420, yaw: 0, patrol: [260, 930], look: { skin: "#e2b08c", hair: "#8a5a2c" },
-    hello: "Keep it moving. Nothing to see in here.",
+    hello: "Don't stop walking. It notices when you stop.",
     asks: [
       {
-        ask: "Isn't this place abandoned?", reply: "Yes it is. Since 1963. This is a secret operation, so officially I'm at home right now.",
+        ask: "Isn't this place abandoned?", reply: "Yep. Officially it's a museum, and I'm at home asleep. My wife thinks I sell boats.",
         then: [
-          { ask: "Why are there prisoners?", reply: "What prisoners? Oh. Those prisoners. Next question." },
-          { ask: "Does it pay well?", reply: "Officially I'm not paid at all. It's a problem." },
+          { ask: "Then who are the prisoners?", reply: "What prisoners? ...Okay, those. They volunteered. Mostly. Move along." },
+          { ask: "What notices when you stop?", reply: "Did I say that out loud? Forget it. Please." },
         ],
       },
-      { ask: "What's upstairs?", reply: "More of nothing. Three floors of nothing." },
+      { ask: "What's on the top floor?", reply: "Nothing. We locked it in 1963, and every morning the doors are open again." },
     ],
   },
   {
     id: "park", name: "Sergeant Park", guard: true, x: 226, y: 1342, yaw: -Math.PI / 2, look: { skin: "#d9a67e", hair: "#15131a" },
-    hello: "Step away from the steel door, please.",
+    hello: "That's close enough to the door.",
     asks: [
-      { ask: "What's behind the door?", reply: "Storage." , then: [{ ask: "Why is it glowing green?", reply: "It's very well lit storage." }] },
-      { ask: "I thought this was abandoned", reply: "It is. Secret operation. Eat your lunch and forget this." },
+      { ask: "What's behind it?", reply: "A mop.", then: [{ ask: "Why is the mop glowing?", reply: "It's a very good mop. Are you done?" }] },
+      { ask: "I thought this was abandoned", reply: "It is. It's a secret operation, and you're the worst kept part of it. Eat something, then leave." },
     ],
   },
   {
     id: "marcus", name: "Marcus, 0117", guard: false, ...inCell(-1, 3), look: { skin: "#8a5a3c", hair: "#17131a", glowing: true, number: "0117" },
-    hello: "Psst. You're not one of them. Come closer.",
+    hello: "Hey. You're real, right? Touch the bars so I know.",
     asks: [
-      { ask: "Are you okay?", reply: "I haven't slept in nine days. And I'm not even tired. That's not normal, right?" },
-      { ask: "What do they do to you?", reply: "They're experimenting on us, man. Needles, every night. Look at my eyes. They didn't use to glow.", secret: true },
+      { ask: "I'm real. Are you okay?", reply: "I haven't slept in nine days. I lie down and close my eyes, and I can still see the ceiling." },
+      { ask: "What are they doing to you?", reply: "They're experimenting on us, man. They come with the needles after lights out. My eyes were brown when I got here.", secret: true },
     ],
   },
   {
     id: "sal", name: "Old Sal, 0042", guard: false, ...inCell(1, 5), look: { skin: "#e4b898", hair: "#d8d8d8", glowing: true, number: "0042" },
-    hello: "Shh. Keep your voice down, kid. The walls have microphones.",
+    hello: "Keep your voice down, kid. And hold on to your keys.",
     asks: [
-      { ask: "Is that spoon floating?", reply: "Yeah. It does that now. Forks too. Soup night is a disaster." },
-      { ask: "How did that happen?", reply: "Experiments. They put something in my arm, and now metal comes when I call it. I just wanted to do my time.", secret: true },
+      { ask: "Is that spoon floating?", reply: "Don't stare at it, it gets shy. You should see Tuesdays. Tuesday is fork day." },
+      { ask: "How long have you been able to do that?", reply: "Since the experiments. They put something in my arm, and next morning the bed was on the ceiling. I was still in it.", secret: true },
     ],
   },
   {
     id: "theo", name: "Theo, 0203", guard: false, ...inCell(-1, 9), look: { skin: "#c78f68", hair: "#5a2f1c", glowing: true, number: "0203" },
-    hello: "You walked in 61 steps ago. I counted. I can hear everything now.",
+    hello: "Sixty one steps from the front door. You limp a little on the left.",
     asks: [
-      { ask: "Everything?", reply: "Your heart is going really fast. You should drink more water." },
-      { ask: "Since when can you do that?", reply: "Since they started experimenting on me. They told me it was vitamins.", secret: true },
+      { ask: "You counted my steps?", reply: "I count everybody's. Three guards. Nine of us. And one that never makes a sound." },
+      { ask: "How can you hear all that?", reply: "They're experimenting on me. They said it was vitamins. Now I can hear your heart, and it just sped up.", secret: true },
     ],
   },
   {
     id: "cookie", name: "Cookie, 0088", guard: false, ...inCell(1, 1), look: { skin: "#f0c8a6", hair: "#a8432c", number: "0088" },
-    hello: "A visitor! Did you bring snacks?",
+    hello: "A visitor! Please tell me you brought snacks.",
     asks: [
-      { ask: "What are you in for?", reply: "I borrowed a cable car. The whole thing. It didn't fit in my garage." },
-      { ask: "What's going on in here?", reply: "I don't know anything. Go ask the ones whose eyes glow." },
+      { ask: "What are you in for?", reply: "I stole a cable car. Top speed nine miles an hour. It was the longest police chase in city history." },
+      { ask: "What's really going on here?", reply: "See the ones with the green eyes? They used to have normal eyes. I stopped eating the jello and look at me, gorgeous." },
     ],
   },
   {
     id: "lou", name: "Lefty Lou, 0151", guard: false, ...inCell(1, 8), look: { skin: "#a56c48", hair: "#2a2024", number: "0151" },
-    hello: "If you see a spoon and a tunnel, no you didn't.",
+    hello: "You didn't see a tunnel. There's no tunnel. How's my tunnel look?",
     asks: [
-      { ask: "Are you digging out?", reply: "Eleven years with a spoon. Then old Sal took my spoon. With his mind." },
-      { ask: "Why are you called Lefty?", reply: "I always turn left. That's how they caught me." },
+      { ask: "You're digging out?", reply: "Eleven years with one spoon. Then Sal sneezes and it flies out of my hand. Eleven years!" },
+      { ask: "Where does the tunnel go?", reply: "The gift shop. I was so close." },
+    ],
+  },
+  {
+    id: "nobody", name: "???, 0000", guard: false, ...inCell(-1, 7), yaw: -Math.PI / 2, away: true, look: { skin: "#a9a49c", hair: "#0d0b10", number: "0000" },
+    hello: "...don't say anything. Just stand there.",
+    asks: [
+      { ask: "Why are you facing the wall?", reply: "Because if I can't see it, it stays where it is." },
+      { ask: "What are you talking about?", reply: "It came in with you. It's standing right behind you." },
     ],
   },
   {
     id: "benny", name: "Benny, 0099", guard: false, x: -100, y: 1398, yaw: 0, sits: true, look: { skin: "#d49a72", hair: "#3a2a1c", number: "0099" },
-    hello: "Don't eat the green jello.",
+    hello: "Sit anywhere. Not there. That's its seat.",
     asks: [
-      { ask: "Why not?", reply: "It hummed at me." },
-      { ask: "How's the food?", reply: "Mondays are fine. On Tuesdays they watch you eat and write things down." },
+      { ask: "Whose seat?", reply: "You'll know. It never eats. It just watches you chew." },
+      { ask: "How's the food?", reply: "The jello hummed at me. I hummed back. Now we're kind of friends." },
     ],
   },
   {
     id: "gus", name: "Gus, 0130", guard: false, x: 62, y: 1398, yaw: 0, sits: true, look: { skin: "#7a4e36", hair: "#17131a", number: "0130" },
-    hello: "You're new. No stripes. Lucky.",
+    hello: "No stripes. You can still leave. Must be nice.",
     asks: [
-      { ask: "Did they do anything to you?", reply: "Not yet. My turn is Thursday. Ask Marcus or Theo what happens on Thursdays." },
-      { ask: "How do I get out of here?", reply: "Same way you came in, front door. If you hear the alarm, run." },
+      { ask: "Did they do anything to you?", reply: "Not yet. They come for me Thursday. What day is it? ...Actually, don't tell me." },
+      { ask: "How do I get out of here?", reply: "Front door, same way you came. When you hear that alarm, you run, and you don't look back to see who's behind the guards." },
     ],
   },
 ];
+
+/** Waiting outside, behind a tree, for whoever gets thrown out. */
+export const STRANGER: Person = {
+  id: "stranger", name: "???", guard: false, x: 0, y: 0, yaw: 0, look: { skin: "#b98a68", hair: "#1a1518" },
+  hello: "Shh. Get down. Don't look at me, look at the water.",
+  asks: [
+    { ask: "Who are you?", reply: "I got out of cell B108 last winter. You saw somebody standing in there, didn't you? Facing the wall? That cell is supposed to be empty." },
+    { ask: "What are they doing in there?", reply: "They think they're running experiments. They're not. They're feeding it. The tall one." },
+    { ask: "What do I do now?", reply: "Swim. Don't stop until you touch the city. And never come back here again. It knows what you look like now." },
+  ],
+};
 
 /* ---------- bodies ---------- */
 
@@ -139,8 +160,17 @@ function face({ skin, hair, glowing }: Look, guard: boolean) {
   });
 }
 
-function chest(guard: boolean, number = "") {
+function chest(guard: boolean, { number = "", suit, tie = "#a3252f" }: Look) {
   return art(18, 26, (r, ctx) => {
+    if (suit) {
+      r(suit, 0, 0, 18, 26);
+      for (let y = 0; y < 12; y += 1) r("#f4efe4", 5 + Math.floor(y / 3), y, 8 - Math.floor(y / 3) * 2, 1);
+      r(tie, 8, 1, 2, 11);
+      r("rgba(0,0,0,0.3)", 8, 13, 1, 13);
+      r("#ffe9a0", 10, 16, 1, 1);
+      r("#f4efe4", 13, 7, 3, 2);
+      return;
+    }
     if (guard) {
       r("#26355e", 0, 0, 18, 26);
       r("#1b2747", 8, 0, 2, 26);
@@ -169,13 +199,13 @@ const makeStripes = () => art(12, 12, (r) => {
 
 export function buildBody({ guard, look }: Pick<Person, "guard" | "look">): Part[] {
   const stripes = makeStripes();
-  const cloth = guard ? mat("#26355e", 0.04) : stripes;
-  const legs = guard ? mat("#1a2442", 0.04) : stripes;
+  const cloth = guard ? mat("#26355e", 0.04) : look.suit ? mat(look.suit, 0.04) : stripes;
+  const legs = guard ? mat("#1a2442", 0.04) : look.suit ? mat("#2a2c38", 0.04) : stripes;
   const skin = mat(look.skin, 0.03);
   const hair = mat(look.hair, 0.05);
   const shoe = mat("#15151a", 0.04);
   const parts: Part[] = [
-    { x: [-9, 9], y: [-4.5, 4.5], z: [HIP - 1, 57], tex: cloth, front: chest(guard, look.number) },
+    { x: [-9, 9], y: [-4.5, 4.5], z: [HIP - 1, 57], tex: cloth, front: chest(guard, look) },
     { x: [-2.6, 2.6], y: [-2.6, 2.6], z: [57, 59], tex: skin },
     { x: [-5.5, 5.5], y: [-5, 5.5], z: [59, 71], tex: skin, front: face(look, guard), back: hair },
   ];
@@ -200,16 +230,35 @@ export function buildBody({ guard, look }: Pick<Person, "guard" | "look">): Part
   return parts;
 }
 
-export type Pose = { x: number; y: number; yaw: number; swing: number; sits?: boolean; breath?: number };
+export type Pose = { x: number; y: number; yaw: number; swing: number; sits?: boolean; breath?: number; /** How far the right arm is up. */ wave?: number };
+
+/** Too tall, too thin, and nothing in the face but two eyes. */
+export function buildShade(): Part[] {
+  const black = mat("#08070b", 0);
+  const eyes = art(11, 14, (r) => {
+    r("#08070b", 0, 0, 11, 14);
+    r("#f3f6ee", 2, 5, 2, 2);
+    r("#f3f6ee", 7, 5, 2, 2);
+  });
+  return [
+    { x: [-8, 8], y: [-3.5, 3.5], z: [HIP - 1, 66], tex: black },
+    { x: [-2, 2], y: [-2, 2], z: [66, 71], tex: black },
+    { x: [-5, 5], y: [-4.5, 4.5], z: [71, 85], tex: black, front: eyes, glow: true },
+    { x: [-7, -1.4], y: [-3, 3], z: [0, HIP], tex: black, limb: "legL" },
+    { x: [1.4, 7], y: [-3, 3], z: [0, HIP], tex: black, limb: "legR" },
+    { x: [-11.6, -8.2], y: [-2, 2], z: [17, 66], tex: black, limb: "armL" },
+    { x: [8.2, 11.6], y: [-2, 2], z: [17, 66], tex: black, limb: "armR" },
+  ];
+}
 
 /** Every side of every part, turned the way they stand. */
-export function drawBody(parts: Part[], { x, y, yaw, swing, sits, breath = 0 }: Pose, put: (panel: Panel) => void, light = 1) {
+export function drawBody(parts: Part[], { x, y, yaw, swing, sits, breath = 0, wave = 0 }: Pose, put: (panel: Panel) => void, light = 1) {
   const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
   const drop = sits ? -14 : 0;
   for (const { x: [x0, x1], y: [y0, y1], z: [z0, z1], tex, front, back, limb, glow } of parts) {
     const leg = limb === "legL" || limb === "legR";
     const way = limb === "legL" || limb === "armR" ? 1 : -1;
-    const angle = !limb ? 0 : leg && sits ? 1.5 : sits ? 0.7 : way * swing * (leg ? 1 : 0.9);
+    const angle = !limb ? 0 : limb === "armR" && wave ? wave : leg && sits ? 1.5 : sits ? 0.7 : way * swing * (leg ? 1 : 0.9);
     const pivot = leg ? HIP : SHOULDER;
     const [ts, tc] = [Math.sin(angle), Math.cos(angle)];
     const lift = drop + (limb && leg ? 0 : breath);

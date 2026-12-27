@@ -509,6 +509,7 @@ export function buildNewYork(): World {
   });
   for (let x = EAST_SHORE + 26; x < BROOKLYN.x; x += 60) cutouts.push({ x, y: BRIDGE_Y - 3, z: 0, tex: lamp });
 
+  const wallStreet = found.find(({ name }) => name === "Wall Street")!;
   const grid = { avenues: AVENUES, streets: STREETS };
   const traffic = gridTraffic(grid, 55, CITY_CARS);
   // Midtown is busy; the avenues farther out only see a car now and then.
@@ -521,6 +522,8 @@ export function buildNewYork(): World {
   return {
     start: { x: AVENUES[5] + 35, y: STREETS[23] + 130, angle: 0 },
     meetup,
+    // Between the columns, not where the bull is.
+    door: { x: wallStreet.x - 14, y: wallStreet.y + 9, angle: 0, to: "wall", note: "Get out and go inside Wall Street. Someone in there has a shortcut to San Francisco" },
     park,
     concert: { x: (EAST_SHORE + BROOKLYN.x) / 2, y: BRIDGE_Y - 64 },
     ground,

@@ -1,16 +1,22 @@
 "use client";
 
 import { type PointerEvent, useEffect, useRef, useState } from "react";
-import { Alcatraz, type WayOut } from "./alcatraz";
+import { Alcatraz, Indoors, Talk, type WayOut } from "./alcatraz";
+import { type Line, STRANGER } from "./alcatraz-people";
 import { JailAudio } from "./alcatraz-audio";
 import { CarSound } from "./car-sound";
 import type { Star } from "./concert";
 import { MayorTalk, ParkVideo } from "./mayor-talk";
+import { FloorAudio } from "./wall-street-audio";
+import { FERRY } from "./ferry-world";
+import { IndoorScene } from "./indoor-scene";
+import { WALL_STREET } from "./wall-street-world";
+import { DriveMap, type MapBox } from "./drive-map";
 import { DriveRadio } from "./drive-radio";
 import type { PlaceId } from "./drive-world";
 import type { CarId } from "./driveway";
 import type { MusicAudio } from "./music-audio";
-import { type Control, DriveScene, type Hop } from "./nyc-scene";
+import { type Control, DriveScene, type Hop, type Trail } from "./nyc-scene";
 import { type Song } from "./music-songs";
 import { type SkyAct } from "./sky-show";
 
@@ -34,6 +40,7 @@ const CONTROLS = [
   ["X", "get out, get in, ride, talk"],
   ["Space", "jump, on foot"],
   ["2", "sport or calm, run or walk"],
+  ["N", "big map"],
   ["M", "car sounds on/off"],
   ["Esc", "drive home"],
   ["H", "hide this"],
@@ -41,12 +48,13 @@ const CONTROLS = [
 const CONTROLS_KEY = "drive-controls-hidden";
 const LOUD_KEY = "drive-car-loud";
 
-const HOPS: Record<Hop, string> = { out: "Get out", in: "Get in", talk: "Talk to Mayor Mamdani", swim: "Swim to Alcatraz", back: "Swim back", skip: "Skip", enter: "Go inside Alcatraz", ride: "Hop on the cable car", off: "Hop off" };
+const HOPS: Record<Hop, string> = { out: "Get out", in: "Get in", talk: "Talk to Mayor Mamdani", swim: "Swim to Alcatraz", back: "Swim back", skip: "Skip", enter: "Go inside Alcatraz", ride: "Hop on the cable car", off: "Hop off", wall: "Go inside Wall Street", ferry: "Go inside the Ferry Building", stranger: "Talk to whoever is hiding there" };
 
 const OUTSIDE: Record<WayOut, string> = {
   left: "Back outside. Nobody will believe this",
-  ran: "You made it out! What are they hiding in there?",
-  caught: "They threw you out! What are they hiding in there?",
+  ran: "You made it out! ...psst. Over here, by the trees",
+  beam: "",
+  caught: "They threw you out! ...psst. Over here, by the trees",
 };
 
 const DIAL_MAX = 220;
@@ -94,12 +102,40 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
   const [onFoot, setOnFoot] = useState(false);
   /** Inside the prison. Everything out here waits. */
   const [jail, setJail] = useState<JailAudio | null>(null);
+  /** Inside Wall Street or the Ferry Building. */
+  const [floor, setFloor] = useState<{ at: "wall" | "ferry"; audio: FloorAudio } | null>(null);
+  const inside = jail !== null || floor !== null;
+  /** Which bridge crossing the radio surprised him on. */
+  const [malcolm, setMalcolm] = useState(false);
+  const [street, setStreet] = useState("");
+  /** The small map on screen, the big one, and whatever he is following. */
+  const [mapBox, setMapBox] = useState<MapBox | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [trail, setTrail] = useState<Trail | null>(null);
+  /** Talking to whoever is hiding outside, and what has been said. */
+  const [stranger, setStranger] = useState<Line[] | null>(null);
+  const gate = street === "Golden Gate Bridge";
+  // Off the bridge, the next crossing is a surprise again.
+  if (!gate && malcolm) setMalcolm(false);
+  const eerieRef = useRef<JailAudio | null>(null);
+  /** From the moment he dives in, it is just him and the island. */
+  const haunted = street === "Alcatraz Island" || street === "San Francisco Bay";
+  useEffect(() => {
+    if (!haunted || jail) return;
+    const eerie = new JailAudio(muted);
+    eerie.startScore(() => 0, 0.55);
+    eerieRef.current = eerie;
+    return () => {
+      eerieRef.current = null;
+      eerie.close();
+    };
+  }, [haunted, jail, muted]);
   // Back from the prison: the keys belong to the street again.
   const wasInside = useRef(false);
   useEffect(() => {
-    if (!jail && wasInside.current) stageRef.current?.focus();
-    wasInside.current = jail !== null;
-  }, [jail]);
+    if (!inside && wasInside.current) stageRef.current?.focus();
+    wasInside.current = inside;
+  }, [inside]);
   const insideRef = useRef(false);
   const [swimming, setSwimming] = useState(false);
   const [videoOver, setVideoOver] = useState(false);
@@ -107,7 +143,6 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
   const [crackle, setCrackle] = useState(false);
   const [curtain, setCurtain] = useState(false);
   const [meeting, setMeeting] = useState(false);
-  const [street, setStreet] = useState("");
   const [spot, setSpot] = useState<string | null>(null);
   const [count, setCount] = useState([0, 0]);
   const [hint, setHint] = useState<string | null>("WASD or arrow keys to drive");
@@ -152,9 +187,17 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
     setSwimming(false);
     scene.onSwim = setSwimming;
     scene.onNote = setHint;
-    scene.onEnter = () => {
+    scene.onMapBox = setMapBox;
+    scene.onTrail = setTrail;
+    scene.onStranger = (on) => {
+      setStranger(on ? [] : null);
+      eerieRef.current?.whisper();
+      if (!on) stage.focus();
+    };
+    scene.onEnter = (where) => {
       insideRef.current = true;
-      setJail(new JailAudio(mutedHouse.current));
+      if (where !== "jail") setFloor({ at: where, audio: new FloorAudio(mutedHouse.current) });
+      else setJail(new JailAudio(mutedHouse.current));
     };
     const sound = new CarSound(car, mutedRef.current);
     soundRef.current = sound;
@@ -223,6 +266,7 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
       } else if (event.code === "KeyX" && !event.repeat) scene.hopOut();
       else if (event.code === "Digit2" && !event.repeat) setCalm((now) => !now);
       else if (event.code === "KeyM" && !event.repeat) setQuiet((now) => !now);
+      else if (event.code === "KeyN" && !event.repeat) setMapOpen((open) => !open);
       else if (event.code === "KeyH" && !event.repeat) setShowControls((shown) => !shown);
     };
     const release = (event: KeyboardEvent) => scene.keys.delete(KEYS[event.code]);
@@ -277,7 +321,7 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
     <div
       ref={stageRef}
       className="nycDrive"
-      inert={jail !== null}
+      inert={inside}
       data-film={swimming}
       role="application"
       aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, M to turn the car sounds on or off, X to get out of the car or back in anywhere, to ride a cable car, or to swim to Alcatraz from the shore, Space to jump on foot, H to hide the controls list, Escape to go home."
@@ -395,15 +439,50 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
           Welcome to the performance
         </p>
       )}
-      {hint && <p className="nycHint">{hint}</p>}
+      {stranger && (
+        <div
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            sceneRef.current?.strangerGone();
+          }}
+        >
+          <Talk
+            person={STRANGER}
+            used={stranger}
+            onSay={(line) => {
+              eerieRef.current?.mumble(true);
+              setStranger((lines) => lines && [...lines, line]);
+            }}
+            onBye={() => sceneRef.current?.strangerGone()}
+          />
+        </div>
+      )}
+      {!swimming && (
+        <DriveMap
+          scene={sceneRef}
+          box={mapBox}
+          open={mapOpen}
+          trail={trail}
+          onOpen={(open) => {
+            sceneRef.current?.keys.clear();
+            setMapOpen(open);
+            if (!open) stageRef.current?.focus();
+          }}
+        />
+      )}
+      {malcolm && gate && !onFoot && <p className="nycBubble">huh the radio switched? malcolm todd???</p>}
+      {hint && !stranger && <p className="nycHint">{hint}</p>}
       <DriveRadio
         audio={audio}
         place={place}
         ipod={onFoot}
-        paused={(meeting && !videoOver) || talking || jail !== null}
+        paused={(meeting && !videoOver) || talking || inside}
         crackle={crackle}
-        gate={street === "Golden Gate Bridge"}
+        gate={gate}
+        gone={haunted || inside}
         onSong={(song, station) => {
+          setMalcolm(song?.artist === "Malcolm Todd" && gate);
           const star = song && (station === "bieber" || station === "adele") ? station : null;
           const scene = sceneRef.current;
           if (scene && star && scene.concert !== star && place === "ny") setHint((now) => (now?.startsWith("WASD") ? now : CONCERT));
@@ -424,6 +503,20 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
         ))}
       </div>
     </div>
+      {floor && (
+        <Indoors
+          name={floor.at === "wall" ? "Wall Street" : "the Ferry Building"}
+          opening={floor.at === "wall" ? "The trading floor! Talk to the trader with the gadget" : "The market hall. Walk up to a stall and say hi"}
+          make={(still) => new IndoorScene(still, floor.audio, floor.at === "wall" ? WALL_STREET : FERRY)}
+          onExit={(how) => {
+            floor.audio.close();
+            insideRef.current = false;
+            setFloor(null);
+            if (how === "beam") sceneRef.current?.teleport();
+            else sceneRef.current?.stepOut();
+          }}
+        />
+      )}
       {jail && (
         <Alcatraz
           audio={jail}
@@ -431,7 +524,7 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
             jail.close();
             insideRef.current = false;
             setJail(null);
-            sceneRef.current?.comeOut(OUTSIDE[how]);
+            sceneRef.current?.comeOut(OUTSIDE[how], how !== "left");
           }}
         />
       )}

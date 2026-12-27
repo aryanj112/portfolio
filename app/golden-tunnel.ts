@@ -11,7 +11,7 @@ import { type Tex, toTex, type Wall } from "./nyc-render";
 export const TUNNEL = { from: -400, to: 500 };
 const TALL = 42;
 const WIDE = 52;
-const NARROW = 28;
+const NARROW = 34;
 /** Half the width, squeezing from the highway's lanes down to the bridge's. */
 export const tunnelHalf = (along: number) => WIDE - (WIDE - NARROW) * Math.max(0, Math.min(1, (along - 360) / 125));
 
