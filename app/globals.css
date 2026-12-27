@@ -3909,6 +3909,22 @@ iframe {
   left: 12px;
 }
 
+/* Mutes the engine and brakes, not the radio. */
+.nycQuiet {
+  position: absolute;
+  bottom: 14px;
+  left: 166px;
+  padding: 6px 8px;
+  border: 4px solid #3a180a;
+  background: #f7e6c0;
+  line-height: 0;
+}
+
+.nycQuiet svg {
+  width: 27px;
+  fill: #7a431c;
+}
+
 /* On-screen steering for touch screens. */
 .nycPedals {
   display: none;
@@ -4201,6 +4217,12 @@ iframe {
 
   .nycMode {
     display: block;
+  }
+
+  .nycQuiet {
+    top: 114px;
+    bottom: auto;
+    left: 116px;
   }
 
   .nycSpeed {

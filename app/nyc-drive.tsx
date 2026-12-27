@@ -31,10 +31,12 @@ const CONTROLS = [
   ["E", "switch station"],
   ["X", "get out, get in, swim, talk"],
   ["2", "sport or calm, run or walk"],
+  ["M", "car sounds on/off"],
   ["Esc", "drive home"],
   ["H", "hide this"],
 ];
 const CONTROLS_KEY = "drive-controls-hidden";
+const QUIET_KEY = "drive-car-muted";
 
 const HOPS: Record<Hop, string> = { out: "Get out", in: "Get in", talk: "Talk to Mayor Mamdani", swim: "Swim to Alcatraz", back: "Swim back", skip: "Skip" };
 
@@ -70,7 +72,9 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
   const speedRef = useRef<SVGTextElement>(null);
   const needleRef = useRef<SVGGElement>(null);
   const soundRef = useRef<CarSound | null>(null);
-  const mutedRef = useRef(muted);
+  /** Engine, tires and brakes off. The radio plays on. */
+  const [quiet, setQuiet] = useState(() => localStorage.getItem(QUIET_KEY) !== null);
+  const mutedRef = useRef(muted || quiet);
   const starRef = useRef<Star | null>(null);
   const showRef = useRef<{ song: string; show: Show }>({ song: "", show: null });
   const [place, setPlace] = useState<PlaceId>("ny");
@@ -187,6 +191,7 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
         startDriving();
       } else if (event.code === "KeyX" && !event.repeat) scene.hopOut();
       else if (event.code === "Digit2" && !event.repeat) setCalm((now) => !now);
+      else if (event.code === "KeyM" && !event.repeat) setQuiet((now) => !now);
       else if (event.code === "KeyH" && !event.repeat) setShowControls((shown) => !shown);
     };
     const release = (event: KeyboardEvent) => scene.keys.delete(KEYS[event.code]);
@@ -212,9 +217,11 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
   }, [calm, car]);
 
   useEffect(() => {
-    mutedRef.current = muted;
-    soundRef.current?.setMuted(muted);
-  }, [muted]);
+    mutedRef.current = muted || quiet;
+    soundRef.current?.setMuted(muted || quiet);
+    if (quiet) localStorage.setItem(QUIET_KEY, "1");
+    else localStorage.removeItem(QUIET_KEY);
+  }, [muted, quiet]);
 
   const hold = (control: Control) => {
     const release = () => sceneRef.current?.keys.delete(control);
@@ -239,7 +246,7 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
       className="nycDrive"
       data-film={swimming}
       role="application"
-      aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, X to get out of the car or back in anywhere, or to swim to Alcatraz from the shore, H to hide the controls list, Escape to go home."
+      aria-label="Drive around. W A S D or arrow keys to drive, R for the radio, F and G to change the song, E to switch stations, M to turn the car sounds on or off, X to get out of the car or back in anywhere, or to swim to Alcatraz from the shore, H to hide the controls list, Escape to go home."
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key === "Escape") onExit();
@@ -309,6 +316,21 @@ export function NycDrive({ car, audio, muted, onExit }: { car: CarId; audio: Mus
           </text>
         </svg>
       </div>
+      {!onFoot && (
+        <button
+          type="button"
+          className="nycQuiet"
+          aria-label={quiet ? "Turn car sounds on" : "Turn car sounds off"}
+          title={`Car sounds ${quiet ? "off" : "on"} (M)`}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => setQuiet((now) => !now)}
+        >
+          <svg viewBox="0 0 11 9" aria-hidden="true">
+            <path d="M0 3h2V2h1V1h1V0h1v9H4V8H3V7H2V6H0z" />
+            {quiet ? <path fill="#c2333c" d="M6 2h1v1h1v1h1V3h1V2h1v1h-1v1H9v1h1v1h1v1h-1V6H9V5H8v1H7v1H6V6h1V5h1V4H7V3H6z" /> : <path d="M6 3h1v3H6zM8 2h1v5H8zM10 1h1v7h-1z" />}
+          </svg>
+        </button>
+      )}
       <button type="button" className="nycMode" data-foot={onFoot} onPointerDown={(event) => event.preventDefault()} onClick={() => setCalm((now) => !now)}>
         {onFoot ? (calm ? "Walk" : "Run") : calm ? "Calm" : "Sport"}
       </button>
