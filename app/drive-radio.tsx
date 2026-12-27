@@ -153,17 +153,17 @@ export function DriveRadio({
               <path d={BACK} />
             </svg>
           </button>
-          <button type="button" aria-label="Play" aria-pressed={power} title="Play or pause (R)" onClick={toggle} />
+          <span aria-hidden="true" />
           <button type="button" aria-label="Next song" title="Next (F)" onClick={() => tune(1)}>
             <svg viewBox="0 0 7 7" shapeRendering="crispEdges" aria-hidden="true">
               <path d={NEXT} />
             </svg>
           </button>
-          <span aria-hidden="true">
-            <svg viewBox="0 0 9 7" shapeRendering="crispEdges">
+          <button type="button" aria-label={power ? "Pause" : "Play"} title="Play or pause (R)" onClick={toggle}>
+            <svg viewBox="0 0 9 7" shapeRendering="crispEdges" aria-hidden="true">
               <path d="M0 0h1v1h1v1h1v1h1v1H3v1H2v1H1v1H0zM5 0h1v7H5zM7 0h1v7H7z" />
             </svg>
-          </span>
+          </button>
         </div>
       </div>
     );
