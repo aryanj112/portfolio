@@ -5,6 +5,7 @@ import Image from "next/image";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { Basement } from "./basement";
 import { BasementAudio } from "./basement-audio";
+import { COMPUTER_HIT } from "./bedroom";
 import { TREE_HIT } from "./christmas-room";
 import { DreamCloud } from "./dream-cloud";
 import { type CarId, cars, FRONT_DOOR } from "./driveway";
@@ -15,6 +16,7 @@ import { musicCds, musicVinyls } from "./music-cds";
 import { isElectric, isGuitar, type MusicItem, type MusicItemId, musicItems, type PortraitId } from "./music-room";
 import { acousticSongs, electricSongs, nextSong, pianoSongs, radioSongs, singingSongs, type Song, spotifyUrl } from "./music-songs";
 import { type Rect, SCENE_H, SCENE_W } from "./nook-pixels";
+import { MyComputer } from "./my-computer";
 import { NycDrive } from "./nyc-drive";
 import { DROP_EVENT } from "./pixel-drop";
 import { place } from "./place";
@@ -27,12 +29,13 @@ const ROOM_NAMES: Record<Room, string> = {
   christmas: "Christmas room",
   library: "library",
   music: "music room",
+  bedroom: "bedroom",
 };
 /** Tallest slice of a room to show. Past this (phones), zoom in and let people look around. */
 const MAX_VIEW_H = 240;
 const MAP_ZOOM_MS = 700;
 
-type Card = { kind: "book"; index: number } | { kind: "wishlist" };
+type Card = { kind: "book"; index: number } | { kind: "wishlist" } | { kind: "computer" };
 type Banner = Pick<Song, "title" | "artist" | "spotify"> & { link?: string };
 /** What is on: a song with its banner, or a dream with its cloud. */
 type Playing = { id: MusicItemId; banner?: Banner; dream?: Rect };
@@ -360,12 +363,15 @@ export function LibraryNook() {
 
   const openWishlist = () => sceneRef.current?.visitTree(() => openCard({ kind: "wishlist" }));
 
+  const openComputer = () => sceneRef.current?.logOn(() => openCard({ kind: "computer" }));
+
   useEffect(() => {
     useSpotRef.current = (spot) => {
       if (iris) return;
       if (spot === "door") goTo("christmas");
       else if (spot === "tree") openWishlist();
       else if (spot === "hatch") goDown();
+      else if (spot === "computer") openComputer();
       else getIn(spot);
     };
   });
@@ -688,6 +694,24 @@ export function LibraryNook() {
         {playing?.dream && <DreamCloud id={playing.id as PortraitId} rect={playing.dream} onEnd={wakeUp} />}
       </div>
 
+      <div {...roomProps("bedroom")}>
+        <button
+          type="button"
+          className="nookItem"
+          data-side="right"
+          aria-label="Go on my computer"
+          style={place(COMPUTER_HIT)}
+          onClick={openComputer}
+          data-near={near === "computer" || undefined}
+          {...hover("computer")}
+        >
+          <span aria-hidden="true">
+            {near === "computer" && <kbd>W</kbd>}
+            Go on my computer
+          </span>
+        </button>
+      </div>
+
       {neighbors.map(
         ({ side, target }) =>
           target &&
@@ -796,7 +820,13 @@ export function LibraryNook() {
         ref={dialogRef}
         className="pixelCard"
         aria-labelledby="pixel-card-title"
-        onClose={() => sceneRef.current?.putBack()}
+        onClose={() => {
+          if (card?.kind === "computer") {
+            // Taking the page away also stops the video.
+            setCard(null);
+            sceneRef.current?.logOff();
+          } else sceneRef.current?.putBack();
+        }}
       >
         <button
           type="button"
@@ -841,6 +871,7 @@ export function LibraryNook() {
               </div>
             </div>
           )}
+          {card?.kind === "computer" && <MyComputer />}
           {card?.kind === "wishlist" && (
             <div className="wishlistCard">
               <h2 id="pixel-card-title">🎄 Christmas 2026 Wishlist</h2>

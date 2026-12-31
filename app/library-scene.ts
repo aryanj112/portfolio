@@ -1,3 +1,4 @@
+import { COMPUTER_HIT, COMPUTER_STAND_X, drawBedroom, drawBedroomLife } from "./bedroom";
 import { drawChristmasLife, drawChristmasRoom, TREE_HIT, TREE_STAND_X } from "./christmas-room";
 import { cars, drawDriveway, drawDrivewaySky, drawHeadlights, drawSnowfall, type CarId, FACADE_X, FRONT_DOOR } from "./driveway";
 import type { LibraryBook } from "./library-books";
@@ -28,22 +29,23 @@ import { type Ctx, drawFloor, type Extent, FEET_Y, FLOOR_Y, type Rect, rect, SCE
  * side in one long world and the camera pans between them. Each room is laid
  * out in its own 320 x 170 space; walls and floor stretch to fill the screen.
  */
-export const ROOMS = ["driveway", "christmas", "library", "music"] as const;
+export const ROOMS = ["driveway", "christmas", "library", "music", "bedroom"] as const;
 export type Room = (typeof ROOMS)[number];
 
 /** Where he reads and waits, in room pixels. */
 const READ_X = 160;
-const HOMES: Record<Room, number> = { driveway: 247, christmas: 146, library: 225, music: PLAY_X };
+const HOMES: Record<Room, number> = { driveway: 247, christmas: 146, library: 225, music: PLAY_X, bedroom: 160 };
 /** The trapdoor in the library floor, and where he stands to open it. */
 export const HATCH: Rect = { x: 34, y: 149, w: 46, h: 15 };
 const HATCH_STAND_X = 92;
 /** What the up and down keys can use, and how close he has to be. */
-export type Spot = CarId | "tree" | "door" | "hatch";
+export type Spot = CarId | "tree" | "door" | "hatch" | "computer";
 const SPOTS: { id: Spot; room: Room; from: number; to: number }[] = [
   ...cars.map(({ id, hit }) => ({ id, room: "driveway" as const, from: hit.x - 6, to: hit.x + hit.w + 6 })),
   { id: "door", room: "driveway", from: FRONT_DOOR.x - 10, to: FRONT_DOOR.x + FRONT_DOOR.w + 10 },
   { id: "tree", room: "christmas", from: TREE_HIT.x, to: TREE_STAND_X + 10 },
   { id: "hatch", room: "library", from: HATCH.x - 8, to: HATCH_STAND_X + 8 },
+  { id: "computer", room: "bedroom", from: COMPUTER_HIT.x - 14, to: COMPUTER_HIT.x + COMPUTER_HIT.w + 14 },
 ];
 /** The ladder's rail, how high he rides, and how fast it has to hit the end to throw him off. */
 const RAIL = [16, 304];
@@ -457,13 +459,14 @@ function drawArmchair(ctx: Ctx) {
 
 export class LibraryScene {
   /** Book or music item under the pointer or keyboard focus. */
-  hovered: number | MusicItemId | CarId | "tree" | "door" | "hatch" | null = null;
+  hovered: number | MusicItemId | Spot | null = null;
 
   private readonly backdrops: Record<Room, HTMLCanvasElement> = {
     driveway: document.createElement("canvas"),
     christmas: document.createElement("canvas"),
     library: document.createElement("canvas"),
     music: document.createElement("canvas"),
+    bedroom: document.createElement("canvas"),
   };
   private readonly sky = document.createElement("canvas");
   private house: HTMLCanvasElement | null = null;
@@ -544,7 +547,8 @@ export class LibraryScene {
       if (room === "driveway") drawDriveway(ctx, ext);
       else if (room === "christmas") drawChristmasRoom(ctx, ext);
       else if (room === "library") drawLibraryRoom(ctx, ext);
-      else drawMusicRoom(ctx, ext);
+      else if (room === "music") drawMusicRoom(ctx, ext);
+      else drawBedroom(ctx, ext);
       // Door frame where two rooms meet.
       if (room !== "driveway") rect(ctx, "#3a180a", ext.left, ext.top, 2, FLOOR_Y - ext.top);
       rect(ctx, "#3a180a", ext.right - 2, ext.top, 2, FLOOR_Y - ext.top);
@@ -872,6 +876,30 @@ export class LibraryScene {
         },
       },
     ];
+  }
+
+  /** Walk over to the computer. He stays at it until `logOff`. */
+  logOn(onOpen: () => void) {
+    this.dropEverything();
+    this.panned = null;
+    if (this.still) {
+      this.steps = [];
+      this.x = this.at(COMPUTER_STAND_X);
+      this.pose = "back";
+      onOpen();
+      return;
+    }
+    this.steps = [
+      { kind: "walk", x: COMPUTER_STAND_X },
+      { kind: "wait", ms: 450, pose: "back" },
+      { kind: "run", action: onOpen },
+      { kind: "wait", ms: Infinity, pose: "back" },
+    ];
+  }
+
+  logOff() {
+    this.steps = [];
+    this.pose = "front";
   }
 
   /** Send him to fetch a book. `onOpen` runs once he has it open. */
@@ -1311,7 +1339,11 @@ export class LibraryScene {
       if (room === "driveway") this.drawYard(ctx);
       else if (room === "christmas") drawChristmasLife(ctx, this.still ? 400 : this.time, (this.hovered ?? this.hint) === "tree", ext);
       else if (room === "library") this.drawLibrary(ctx, ext);
-      else this.drawMusic(ctx);
+      else if (room === "music") this.drawMusic(ctx);
+      else {
+        drawBedroomLife(ctx, this.still ? 0 : this.time);
+        if ((this.hovered ?? this.hint) === "computer") this.drawBrackets(ctx, COMPUTER_HIT);
+      }
       ctx.restore();
     }
     const music = this.origin("music");
